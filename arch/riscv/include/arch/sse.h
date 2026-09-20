@@ -11,14 +11,16 @@
  * S-mode ahead of every trap and interrupt S-mode could mask. Semantics
  * and error codes are those of the SBI specification.
  *
- * Supported events: the software injected local and global events. The
- * other standard events have no source in this firmware yet (RAS, double
- * trap, PMU overflow) and are SBI_ERR_NOT_SUPPORTED.
+ * Supported events: the software injected local and global events, and
+ * the local PMU overflow event on harts with Sscofpmf. The other standard
+ * events have no source in this firmware (RAS, double trap) and are
+ * SBI_ERR_NOT_SUPPORTED.
  */
 
 #include <arch/trap.h>
 #include <util.h>
 
+#define SSE_EVENT_LOCAL_PMU_OVERFLOW UL(0x00010000)
 #define SSE_EVENT_LOCAL_SOFTWARE UL(0xffff0000)
 #define SSE_EVENT_GLOBAL_SOFTWARE UL(0xffff8000)
 
@@ -57,6 +59,11 @@ void sse_hart_init(void);
  * rewrite 'regs' so that the return lands in its handler.
  */
 void sse_process(struct trap_regs *regs);
+/*
+ * For event sources in the firmware: raise a local event on the calling
+ * hart.
+ */
+void sse_raise_local(uint32_t event_id);
 /* Is an event waiting for this hart to return to S-mode? */
 bool sse_pending(void);
 
@@ -82,6 +89,10 @@ static inline void sse_hart_init(void)
 }
 
 static inline void sse_process(struct trap_regs *regs)
+{
+}
+
+static inline void sse_raise_local(uint32_t event_id)
 {
 }
 
