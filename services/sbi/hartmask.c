@@ -28,8 +28,9 @@ long sbi_hartmask(unsigned long hmask, unsigned long hbase,
 			continue;
 		if (hartid < hbase || !hart_valid(hartid))
 			return SBI_ERR_INVALID_PARAM;
-		if (hartmask_test(&running, hartid))
-			hartmask_set(out, hartid);
+		/* S-mode names harts by id, the firmware by index. */
+		if (hartmask_test(&running, (unsigned int)hart_index(hartid)))
+			hartmask_set(out, (unsigned int)hart_index(hartid));
 	}
 	return SBI_SUCCESS;
 }
