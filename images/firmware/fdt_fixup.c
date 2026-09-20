@@ -144,8 +144,8 @@ static int reserve_memregions(void *fdt)
 
 	for (unsigned int i = 0; memregion_get(i, &base, &size, &kind); i++) {
 		/* The image is reserved as a whole, W^X split or not. */
-		if (base >= CONFIG_FIRMWARE_LOAD_ADDR &&
-		    base < CONFIG_FIRMWARE_LOAD_ADDR + CONFIG_FIRMWARE_SIZE)
+		if (base >= firmware_base() &&
+		    base < firmware_base() + CONFIG_FIRMWARE_SIZE)
 			continue;
 		if (!fdt_range_is_memory(fdt, base, size))
 			continue;
@@ -158,7 +158,7 @@ static int reserve_memregions(void *fdt)
 
 void fdt_fixup(void *fdt)
 {
-	int rc = reserve(fdt, "firmware", CONFIG_FIRMWARE_LOAD_ADDR,
+	int rc = reserve(fdt, "firmware", firmware_base(),
 			 CONFIG_FIRMWARE_SIZE);
 
 	if (!rc)
