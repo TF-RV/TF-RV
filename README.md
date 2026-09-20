@@ -7,10 +7,12 @@ RISC-V.
 
 Status: the firmware boots on QEMU `virt` (RV32 and RV64, GCC or clang/lld),
 brings up every hart and starts an S-mode next stage behind a PMP fence. It
-implements SBI v3.0: Base, TIME, IPI, RFENCE, HSM, SRST, SUSP, FWFT, PMU, DBCN
-and the legacy calls, with time CSR emulation and trap redirection; an
-S-mode test payload checks all of it on every build. Linux boots on it (SMP,
-CPU hotplug, suspend to RAM, reboot/poweroff): `make run QEMU_KERNEL=<Image>`.
+implements SBI v3.0 (Base, TIME, IPI, RFENCE, HSM, SRST, SUSP, FWFT, PMU,
+MPXY, DBCN and the legacy calls) with time CSR emulation and trap
+redirection, and proxies the RPMI service groups of a platform
+microcontroller to S-mode over MPXY channels. An S-mode test payload checks
+all of it on every build. Linux boots on it (SMP, CPU hotplug, suspend to
+RAM, reboot/poweroff): `make run QEMU_KERNEL=<Image>`.
 What is implemented and what is next: [docs/sbi.md](docs/sbi.md).
 
 ## Quick start
@@ -37,8 +39,8 @@ arch/riscv/   entry, trap entry, ISA/CSR headers, -march derivation;
               runtime/: per-hart state, trap policy, PMP, HSM, remote fences
 platform/     one directory per board (QEMU virt today)
 images/       separately linked binaries: loader, firmware, sbitest (S-mode)
-services/     ecall dispatcher and services (the SBI extensions today)
-drivers/      driver table, console, serial, timer, ipi, reset
+services/     ecall dispatcher and services (SBI extensions, MPXY channels)
+drivers/      driver table, console, serial, timer, ipi, reset, rpmi
 lib/          freestanding libc subset, compiler helpers, libutils, utils, libfdt (imported)
 include/      tree-wide headers
 mk/ scripts/  build system
