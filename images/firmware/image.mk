@@ -6,7 +6,7 @@ images-$(CONFIG_IMAGE_FIRMWARE) += firmware
 firmware-dirs     := arch/riscv arch/riscv/runtime lib drivers services \
 		    platform/$(CONFIG_PLATFORM_DIR) images/firmware
 firmware-ldscript := $(SRCTREE)/images/firmware/firmware.ld.S
-firmware-cppflags := -DIMAGE_FIRMWARE
+firmware-cppflags := -DIMAGE_FIRMWARE -DIMAGE_HEAP
 
 # Position-independent: linked for FIRMWARE_LOAD_ADDR, runs wherever it is put.
 ifneq ($(CONFIG_FIRMWARE_PIE),)
