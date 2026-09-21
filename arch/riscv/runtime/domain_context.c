@@ -16,7 +16,13 @@
  * What the firmware's services keep for S-mode per hart (PMU counters, SSE
  * events, debug triggers, FWFT settings) is per domain as well, and its
  * hardware side moves with the context: hart_services_switch_out() / _in().
- * What is not switched stays with the hart: the H extension's CSRs.
+ *
+ * On a hart with the H extension the context is a hypervisor's, guests and
+ * all: the hypervisor CSRs and the VS-level ones of the guest it had set
+ * up. A context is only ever left from HS-mode (by a call) or for good (its
+ * domain is stopped), so the guest itself is never what is suspended. The
+ * guest address translation caches are flushed, since two domains' VMIDs
+ * are the same numbers.
  */
 
 #include <arch/domain_state.h>
@@ -35,6 +41,50 @@
 #include <string.h>
 #include <timer.h>
 #include <util.h>
+
+/*
+ * The H extension's CSRs of a context, all XLEN wide: the AIA's from
+ * HYP_FIRST_AIA on, and on RV32 the upper halves of its interrupt CSRs.
+ * Apart from these: htimedelta, henvcfg, hstateen0 and vstimecmp, 64 bits
+ * on RV32 as well, and hip, hgeip and vsip, which are views (hvip has the
+ * bits that can be written). A guest interrupt file of an IMSIC is a
+ * device, and the PMP's to keep apart.
+ */
+enum hyp_csr {
+	HYP_HSTATUS,
+	HYP_HEDELEG,
+	HYP_HIDELEG,
+	HYP_HIE,
+	HYP_HCOUNTEREN,
+	HYP_HGEIE,
+	HYP_HTVAL,
+	HYP_HTINST,
+	HYP_HVIP,
+	HYP_HGATP,
+	HYP_VSSTATUS,
+	HYP_VSIE,
+	HYP_VSTVEC,
+	HYP_VSSCRATCH,
+	HYP_VSEPC,
+	HYP_VSCAUSE,
+	HYP_VSTVAL,
+	HYP_VSATP,
+	HYP_FIRST_AIA,
+	HYP_HVIEN = HYP_FIRST_AIA,
+	HYP_HVICTL,
+	HYP_HVIPRIO1,
+	HYP_HVIPRIO2,
+	HYP_VSISELECT,
+#if __RISCV_XLEN__ == 32
+	HYP_HIDELEGH,
+	HYP_HVIENH,
+	HYP_HVIPH,
+	HYP_HVIPRIO1H,
+	HYP_HVIPRIO2H,
+	HYP_VSIEH,
+#endif
+	HYP_CSR_COUNT,
+};
 
 #define MSTATUS_VS GENMASK_UL(10, 9)
 #define MSTATUS_SUM BIT(18)
@@ -62,6 +112,8 @@ struct domain_context {
 	struct trap_regs regs;
 	unsigned long sie, sip, stvec, sscratch, sepc, scause, stval, satp;
 	unsigned long scounteren, senvcfg;
+	unsigned long hyp[HYP_CSR_COUNT];
+	uint64_t htimedelta, henvcfg, hstateen0, vstimecmp;
 	uint64_t timer;
 	unsigned long mpxy_shmem;
 	uint64_t fp[33]; /* f0..f31, fcsr */
@@ -164,6 +216,245 @@ static void unit_state_restore(const struct domain_context *ctx)
 	}
 }
 
+/* hfence.gvma and hfence.vvma, everything: see rfence.c for the encoding. */
+static void guest_tlb_flush(void)
+{
+	__asm__ __volatile__(".insn r 0x73, 0, 0x31, x0, x0, x0" ::: "memory");
+	__asm__ __volatile__(".insn r 0x73, 0, 0x11, x0, x0, x0" ::: "memory");
+}
+
+#if __RISCV_XLEN__ == 32
+#define csr_read64(csr) \
+	reg_pair_to_64((uint32_t)csr_read(csr##H), (uint32_t)csr_read(csr))
+#define csr_write64(csr, val)                             \
+	do {                                              \
+		uint64_t __v64 = (val);                   \
+							  \
+		csr_write(csr, low32_from_64(__v64));     \
+		csr_write(csr##H, high32_from_64(__v64)); \
+	} while (0)
+#else
+#define csr_read64(csr) csr_read(csr)
+#define csr_write64(csr, val) csr_write(csr, val)
+#endif
+
+static unsigned long hyp_csr_read(enum hyp_csr csr)
+{
+	switch (csr) {
+	case HYP_HSTATUS:
+		return csr_read(CSR_HSTATUS);
+	case HYP_HEDELEG:
+		return csr_read(CSR_HEDELEG);
+	case HYP_HIDELEG:
+		return csr_read(CSR_HIDELEG);
+	case HYP_HIE:
+		return csr_read(CSR_HIE);
+	case HYP_HCOUNTEREN:
+		return csr_read(CSR_HCOUNTEREN);
+	case HYP_HGEIE:
+		return csr_read(CSR_HGEIE);
+	case HYP_HTVAL:
+		return csr_read(CSR_HTVAL);
+	case HYP_HTINST:
+		return csr_read(CSR_HTINST);
+	case HYP_HVIP:
+		return csr_read(CSR_HVIP);
+	case HYP_HGATP:
+		return csr_read(CSR_HGATP);
+	case HYP_VSSTATUS:
+		return csr_read(CSR_VSSTATUS);
+	case HYP_VSIE:
+		return csr_read(CSR_VSIE);
+	case HYP_VSTVEC:
+		return csr_read(CSR_VSTVEC);
+	case HYP_VSSCRATCH:
+		return csr_read(CSR_VSSCRATCH);
+	case HYP_VSEPC:
+		return csr_read(CSR_VSEPC);
+	case HYP_VSCAUSE:
+		return csr_read(CSR_VSCAUSE);
+	case HYP_VSTVAL:
+		return csr_read(CSR_VSTVAL);
+	case HYP_VSATP:
+		return csr_read(CSR_VSATP);
+	case HYP_HVIEN:
+		return csr_read(CSR_HVIEN);
+	case HYP_HVICTL:
+		return csr_read(CSR_HVICTL);
+	case HYP_HVIPRIO1:
+		return csr_read(CSR_HVIPRIO1);
+	case HYP_HVIPRIO2:
+		return csr_read(CSR_HVIPRIO2);
+	case HYP_VSISELECT:
+		return csr_read(CSR_VSISELECT);
+#if __RISCV_XLEN__ == 32
+	case HYP_HIDELEGH:
+		return csr_read(CSR_HIDELEGH);
+	case HYP_HVIENH:
+		return csr_read(CSR_HVIENH);
+	case HYP_HVIPH:
+		return csr_read(CSR_HVIPH);
+	case HYP_HVIPRIO1H:
+		return csr_read(CSR_HVIPRIO1H);
+	case HYP_HVIPRIO2H:
+		return csr_read(CSR_HVIPRIO2H);
+	case HYP_VSIEH:
+		return csr_read(CSR_VSIEH);
+#endif
+	default:
+		return 0;
+	}
+}
+
+static void hyp_csr_write(enum hyp_csr csr, unsigned long val)
+{
+	switch (csr) {
+	case HYP_HSTATUS:
+		csr_write(CSR_HSTATUS, val);
+		break;
+	case HYP_HEDELEG:
+		csr_write(CSR_HEDELEG, val);
+		break;
+	case HYP_HIDELEG:
+		csr_write(CSR_HIDELEG, val);
+		break;
+	case HYP_HIE:
+		csr_write(CSR_HIE, val);
+		break;
+	case HYP_HCOUNTEREN:
+		csr_write(CSR_HCOUNTEREN, val);
+		break;
+	case HYP_HGEIE:
+		csr_write(CSR_HGEIE, val);
+		break;
+	case HYP_HTVAL:
+		csr_write(CSR_HTVAL, val);
+		break;
+	case HYP_HTINST:
+		csr_write(CSR_HTINST, val);
+		break;
+	case HYP_HVIP:
+		csr_write(CSR_HVIP, val);
+		break;
+	case HYP_HGATP:
+		csr_write(CSR_HGATP, val);
+		break;
+	case HYP_VSSTATUS:
+		csr_write(CSR_VSSTATUS, val);
+		break;
+	case HYP_VSIE:
+		csr_write(CSR_VSIE, val);
+		break;
+	case HYP_VSTVEC:
+		csr_write(CSR_VSTVEC, val);
+		break;
+	case HYP_VSSCRATCH:
+		csr_write(CSR_VSSCRATCH, val);
+		break;
+	case HYP_VSEPC:
+		csr_write(CSR_VSEPC, val);
+		break;
+	case HYP_VSCAUSE:
+		csr_write(CSR_VSCAUSE, val);
+		break;
+	case HYP_VSTVAL:
+		csr_write(CSR_VSTVAL, val);
+		break;
+	case HYP_VSATP:
+		csr_write(CSR_VSATP, val);
+		break;
+	case HYP_HVIEN:
+		csr_write(CSR_HVIEN, val);
+		break;
+	case HYP_HVICTL:
+		csr_write(CSR_HVICTL, val);
+		break;
+	case HYP_HVIPRIO1:
+		csr_write(CSR_HVIPRIO1, val);
+		break;
+	case HYP_HVIPRIO2:
+		csr_write(CSR_HVIPRIO2, val);
+		break;
+	case HYP_VSISELECT:
+		csr_write(CSR_VSISELECT, val);
+		break;
+#if __RISCV_XLEN__ == 32
+	case HYP_HIDELEGH:
+		csr_write(CSR_HIDELEGH, val);
+		break;
+	case HYP_HVIENH:
+		csr_write(CSR_HVIENH, val);
+		break;
+	case HYP_HVIPH:
+		csr_write(CSR_HVIPH, val);
+		break;
+	case HYP_HVIPRIO1H:
+		csr_write(CSR_HVIPRIO1H, val);
+		break;
+	case HYP_HVIPRIO2H:
+		csr_write(CSR_HVIPRIO2H, val);
+		break;
+	case HYP_VSIEH:
+		csr_write(CSR_VSIEH, val);
+		break;
+#endif
+	default:
+		break;
+	}
+}
+
+static void hyp_state_save(struct domain_context *ctx)
+{
+	unsigned int last = hart_has(HART_FEAT_AIA) ? HYP_CSR_COUNT :
+						      HYP_FIRST_AIA;
+
+	if (!hart_has(HART_FEAT_H))
+		return;
+	for (unsigned int i = 0; i < last; i++)
+		ctx->hyp[i] = hyp_csr_read(i);
+	ctx->htimedelta = csr_read64(CSR_HTIMEDELTA);
+	if (hart_has(HART_FEAT_MENVCFG))
+		ctx->henvcfg = csr_read64(CSR_HENVCFG);
+	if (hart_has(HART_FEAT_SMSTATEEN))
+		ctx->hstateen0 = csr_read64(CSR_HSTATEEN0);
+	if (hart_has(HART_FEAT_SSTC))
+		ctx->vstimecmp = csr_read64(CSR_VSTIMECMP);
+	/* What the guests of this context have cached, under its hgatp. */
+	guest_tlb_flush();
+}
+
+static void hyp_state_restore(const struct domain_context *ctx)
+{
+	unsigned int last = hart_has(HART_FEAT_AIA) ? HYP_CSR_COUNT :
+						      HYP_FIRST_AIA;
+
+	if (!hart_has(HART_FEAT_H))
+		return;
+	/*
+	 * No guest timer interrupt from a deadline that is another context's.
+	 */
+	if (hart_has(HART_FEAT_SSTC))
+		csr_write64(CSR_VSTIMECMP, ~ULL(0));
+	for (unsigned int i = 0; i < last; i++)
+		hyp_csr_write(i, ctx->hyp[i]);
+	csr_write64(CSR_HTIMEDELTA, ctx->htimedelta);
+	if (hart_has(HART_FEAT_MENVCFG))
+		csr_write64(CSR_HENVCFG, ctx->henvcfg);
+	if (hart_has(HART_FEAT_SMSTATEEN))
+		csr_write64(CSR_HSTATEEN0, ctx->hstateen0);
+	if (hart_has(HART_FEAT_SSTC))
+		csr_write64(CSR_VSTIMECMP, ctx->vstimecmp);
+	guest_tlb_flush();
+#if __RISCV_XLEN__ == 32
+	/*
+	 * Every context there is to restore was left from HS-mode, or is
+	 * new; the hart may have been taken out of a guest of a domain
+	 * that is being stopped. On RV64 this is in the saved mstatus.
+	 */
+	csr_clear(CSR_MSTATUSH, MSTATUSH_MPV | MSTATUSH_GVA);
+#endif
+}
+
 static void context_save(struct domain_context *ctx,
 			 const struct trap_regs *regs)
 {
@@ -180,6 +471,7 @@ static void context_save(struct domain_context *ctx,
 	if (hart_has(HART_FEAT_MENVCFG))
 		ctx->senvcfg = csr_read(CSR_SENVCFG);
 	ctx->timer = timer_smode_get();
+	hyp_state_save(ctx);
 	unit_state_save(ctx);
 	hart_services_switch_out();
 }
@@ -203,6 +495,7 @@ static void context_restore(struct domain_context *ctx, bool fresh)
 	csr_write(scounteren, ctx->scounteren);
 	if (hart_has(HART_FEAT_MENVCFG))
 		csr_write(CSR_SENVCFG, ctx->senvcfg);
+	hyp_state_restore(ctx);
 	unit_state_restore(ctx);
 
 	/* A deadline that has passed fires again at once. */
@@ -263,6 +556,12 @@ static void context_fresh(struct domain_context *ctx,
 	ctx->regs.a1 = dom->next_arg1;
 	ctx->stvec = dom->next_addr;
 	ctx->timer = ~ULL(0);
+	ctx->vstimecmp = ~ULL(0);
+#if __RISCV_XLEN__ == 64
+	/* As out of reset, but for the one field zero may not be a value of. */
+	if (hart_has(HART_FEAT_H))
+		ctx->hyp[HYP_HSTATUS] = csr_read(CSR_HSTATUS) & HSTATUS_VSXL;
+#endif
 	ctx->mpxy_shmem = MPXY_SHMEM_NONE;
 	if (vec) {
 		memset(vec, 0, sizeof(*vec) + 32 * vec_bytes);
