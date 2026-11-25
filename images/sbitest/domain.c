@@ -12,6 +12,7 @@
 #include <riscv/csr.h>
 #include <atomic.h>
 #include <io.h>
+#include <string.h>
 #include <types_ext.h>
 #include <util.h>
 
@@ -446,6 +447,139 @@ static void test_bridge(void)
 	sbi_call3(SBI_EXT_MPXY, MPXY_SET_SHMEM, ~UL(0), ~UL(0), 0);
 }
 
+#ifdef CONFIG_MPXY_RPMI_TEE
+#define TEE_PROBE_FEATURES 2
+#define TEE_PROBE_SYSTEM 3
+#define TEE_PROBE_SELF 4
+#define TEE_PROBE_ENDPOINT 5
+#define TEE_PROBE_SERVICE 8
+#define TEE_CALL 0x17
+
+/* A call of the TEE group on this domain's channel: the error, else STATUS. */
+static long tee_call(unsigned long service, unsigned long len,
+		     unsigned long *resp_len)
+{
+	struct sbiret ret = sbi_call3(SBI_EXT_MPXY, MPXY_SEND_WITH_RESP,
+				      DOM_CHANNEL_TEE, service, len);
+
+	if (resp_len)
+		*resp_len = (unsigned long)ret.value;
+	return ret.error ? ret.error : (long)(int32_t)mm_page[0];
+}
+
+/* (SENDER_ID, TARGET_ID, SERVICE[4], DATA_LEN) of a TEE_CALL. */
+static void tee_call_set(uint32_t sender, uint32_t target, const void *uuid,
+			 uint32_t data_len)
+{
+	mm_page[0] = sender;
+	mm_page[1] = target;
+	memcpy(&mm_page[2], uuid, 16);
+	mm_page[6] = data_len;
+}
+
+/*
+ * The TEE group: this domain is an REE, "trusted" a TEE with one service,
+ * served through the bridge.
+ */
+static void test_tee(void)
+{
+	static const uint8_t uuid[16] = TEE_SERVICE_UUID;
+	const uint8_t *data = (const uint8_t *)&mm_page[2];
+	uint8_t *in = (uint8_t *)&mm_page[7], other[16];
+	uint32_t self = 0, tee = 0, n = 0;
+	unsigned long got = 0, verdict = 0;
+	struct sbiret ret = {};
+
+	printf("  tee\n");
+	CHECK_RET(sbi_call3(SBI_EXT_MPXY, MPXY_SET_SHMEM,
+			    (unsigned long)mm_page, 0, 0),
+		  SBI_SUCCESS);
+	ret = sbi_call3(SBI_EXT_MPXY, MPXY_READ_ATTRS, DOM_CHANNEL_TEE,
+			UL(0x80000000), 1);
+	CHECK(!ret.error && mm_page[0] == 0x10, "TEE channel: %ld, group %x",
+	      ret.error, mm_page[0]);
+	CHECK(tee_call(TEE_PROBE_SELF, 0, NULL) == 0 && mm_page[1],
+	      "probe self: %u", mm_page[1]);
+	self = mm_page[1];
+
+	mm_page[0] = 0;
+	CHECK(tee_call(TEE_PROBE_SYSTEM, 4, &got) == 0 && !mm_page[1] &&
+	      mm_page[2] >= 2 && got == 12 + 8 * mm_page[2],
+	      "probe system: %u left, %u returned, %lu bytes", mm_page[1],
+	      mm_page[2], got);
+	for (n = 0; n < mm_page[2] && n < 8; n++)
+		if (mm_page[4 + 2 * n] & BIT(31))
+			tee = mm_page[3 + 2 * n];
+	CHECK(tee && tee != self, "the TEE among the endpoints: %u (self %u)",
+	      tee, self);
+
+	memcpy(mm_page, uuid, 16);
+	mm_page[4] = 0;
+	CHECK(tee_call(TEE_PROBE_SERVICE, 20, NULL) == 0 && mm_page[1] == 1 &&
+	      mm_page[3] == tee,
+	      "probe service: %u endpoints, first %u", mm_page[1], mm_page[3]);
+	memcpy(other, uuid, 16);
+	other[0] ^= 1;
+	memcpy(mm_page, other, 16);
+	mm_page[4] = 0;
+	CHECK(tee_call(TEE_PROBE_SERVICE, 20, NULL) == -14,
+	      "a service nobody has");
+	mm_page[0] = tee;
+	mm_page[1] = 0; /* NAME */
+	mm_page[2] = 0;
+	CHECK(tee_call(TEE_PROBE_ENDPOINT, 12, &got) == 0 && mm_page[2] == 7 &&
+	      !memcmp(&mm_page[3], "trusted", 7),
+	      "the TEE's name: %u bytes", mm_page[2]);
+	mm_page[0] = 2; /* MEMORY_SHARE */
+	CHECK(tee_call(TEE_PROBE_FEATURES, 4, NULL) == 0, "probe features");
+	mm_page[0] = 99;
+	CHECK(tee_call(TEE_PROBE_FEATURES, 4, NULL) == -3,
+	      "a feature that is not");
+
+	tee_call_set(self + 1, tee, uuid, 0);
+	CHECK(tee_call(TEE_CALL, 28, NULL) == -3,
+	      "a call under another's name");
+	tee_call_set(self, self, uuid, 0);
+	CHECK(tee_call(TEE_CALL, 28, NULL) == -3, "a call to oneself");
+	tee_call_set(self, 77, uuid, 0);
+	CHECK(tee_call(TEE_CALL, 28, NULL) == -3, "a call to nobody");
+	tee_call_set(self, tee, other, 0);
+	CHECK(tee_call(TEE_CALL, 28, NULL) == -3,
+	      "a call for a service the TEE lacks");
+
+	/* Its first look for a request finds none and gives the hart back. */
+	ret = enter(TCMD(TCMD_BRIDGE_SERVE, 2));
+	CHECK(!ret.error && ret.value == 0, "serving the bridge: %ld %lx",
+	      ret.error, ret.value);
+	tee_call_set(self, tee, uuid, 13);
+	for (n = 0; n < 13; n++)
+		in[n] = (uint8_t)(n + 1);
+	CHECK(tee_call(TEE_CALL, 28 + 16, &got) == 0 && mm_page[1] == 13 &&
+	      got == 8 + 16,
+	      "a call: %x, %u bytes back, %lu of response", mm_page[0],
+	      mm_page[1], got);
+	for (n = 0; n < 13 && data[n] == ((13 - n) ^ TEE_XOR); n++)
+		;
+	CHECK(n == 13, "the answer, byte %u", n);
+	tee_call_set(self, tee, uuid, 0);
+	CHECK(tee_call(TEE_CALL, 28, &got) == 0 && !mm_page[1] && got == 8,
+	      "an empty call: %x, %u, %lu", mm_page[0], mm_page[1], got);
+	/* Through with its two: the next entry finds it at its commands. */
+	ret = enter(TCMD(TCMD_ECHO, 0));
+	verdict = (unsigned long)ret.value;
+	CHECK(!ret.error && (verdict & 0xff) == 2 && (verdict & MM_SAW_TEE) &&
+	      (verdict & MM_SAW_TEE_SELF) && !(verdict & MM_BAD),
+	      "the TEE's verdict: %lx", verdict);
+	CHECK(enter(TCMD(TCMD_ECHO, 5)).value == 16,
+	      "the trusted domain after serving");
+	sbi_call3(SBI_EXT_MPXY, MPXY_SET_SHMEM, ~UL(0), ~UL(0), 0);
+}
+#else
+static void test_tee(void)
+{
+}
+#endif
+
 static void test_island(unsigned long boot)
 {
 	unsigned long island = 0;
@@ -533,8 +667,10 @@ void test_domains(unsigned long boot, unsigned long other)
 	    .value)
 		test_mm(other);
 	if (sbi_call1(SBI_EXT_BASE, SBI_BASE_PROBE_EXTENSION, SBI_EXT_MPXY)
-	    .value)
+	    .value) {
 		test_bridge();
+		test_tee();
+	}
 	if (count == 4)
 		test_island(boot);
 

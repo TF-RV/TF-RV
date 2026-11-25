@@ -87,6 +87,9 @@ static void print_insecure(void)
 #if defined(CONFIG_PLAT_QEMU_VIRT) && defined(CONFIG_IMAGE_SBITEST)
 	pr_warn("INSECURE: test platform, with SBI calls of its own for the test payload\n");
 #endif
+#ifdef CONFIG_MPXY_RPMI_TEE
+	pr_warn("EXPERIMENTAL: the RPMI TEE service group is served; its specification is not ratified\n");
+#endif
 }
 
 static void print_services(void)

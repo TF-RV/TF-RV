@@ -348,6 +348,59 @@ static int assign_cpu(void *fdt, unsigned long hartid, uint32_t domain)
 #define DOM_CHANNEL_REQFWD 0x3001
 #define DOM_CHANNEL_BRIDGE 0x3002
 #define DOM_CHANNEL_BRIDGE_MM 0x3003
+#define DOM_CHANNEL_TEE 0x3004
+#define DOM_CHANNEL_TEE_TRUSTED 0x3005
+
+#ifdef CONFIG_MPXY_RPMI_TEE
+/* The service "trusted" implements, as the TEE group names one: a UUID. */
+static const uint8_t tee_service_uuid[16] = { 0x48, 0x61, 0x78, 0xe0, 0xe7,
+					      0xf8, 0x11, 0xe3, 0xbc, 0x5e,
+					      0x00, 0x02, 0xa5, 0xd5, 0xc5,
+					      0x1b };
+
+/*
+ * The TEE group for "untrusted", a source of the bridge (its TEE_CALLs go to
+ * "trusted" with the hart), and for "trusted" itself, a TEE with a service.
+ */
+static int add_tee_channels(void *fdt, int bridge, uint32_t trusted,
+			    uint32_t untrusted)
+{
+	int soc = fdt_path_offset(fdt, "/soc"), node = 0, rc = 0;
+
+	node = fdt_add_subnode(fdt, bridge, "source1");
+	if (node < 0)
+		return node;
+	rc = set_string(fdt, node, "compatible", "riscv,rpmi-mpxy-reqfwd-tee");
+	if (!rc)
+		rc = fdt_setprop_u32(fdt, node, "riscv,domain", untrusted);
+	if (!rc)
+		rc = fdt_setprop_u32(fdt, node, "riscv,sbi-mpxy-channel-id",
+				     DOM_CHANNEL_TEE);
+	if (rc)
+		return rc;
+	node = fdt_add_subnode(fdt, soc < 0 ? 0 : soc, "tee-trusted");
+	if (node < 0)
+		return node;
+	rc = set_string(fdt, node, "compatible", "riscv,rpmi-mpxy-tee");
+	if (!rc)
+		rc = fdt_setprop_u32(fdt, node, "riscv,domain", trusted);
+	if (!rc)
+		rc = fdt_setprop_u32(fdt, node, "riscv,sbi-mpxy-channel-id",
+				     DOM_CHANNEL_TEE_TRUSTED);
+	if (!rc)
+		rc = fdt_setprop_empty(fdt, node, "riscv,tee-endpoint");
+	if (!rc)
+		rc = fdt_setprop(fdt, node, "riscv,tee-services",
+				 tee_service_uuid, sizeof(tee_service_uuid));
+	return rc;
+}
+#else
+static int add_tee_channels(void *fdt, int bridge, uint32_t trusted,
+			    uint32_t untrusted)
+{
+	return 0;
+}
+#endif
 
 /*
  * The same service through a bridge: the target's channel, the source's in it.
@@ -355,20 +408,20 @@ static int assign_cpu(void *fdt, unsigned long hartid, uint32_t domain)
 static int add_bridge(void *fdt, uint32_t target, uint32_t source,
 		      uint32_t memregion)
 {
-	int soc = fdt_path_offset(fdt, "/soc"), node = 0, rc = 0;
+	int soc = fdt_path_offset(fdt, "/soc"), node = 0, bridge = 0, rc = 0;
 
-	node = fdt_add_subnode(fdt, soc < 0 ? 0 : soc,
-			       "untrusted-to-trusted-bridge");
-	if (node < 0)
-		return node;
-	rc = set_string(fdt, node, "compatible",
+	bridge = fdt_add_subnode(fdt, soc < 0 ? 0 : soc,
+				 "untrusted-to-trusted-bridge");
+	if (bridge < 0)
+		return bridge;
+	rc = set_string(fdt, bridge, "compatible",
 			"riscv,rpmi-mpxy-reqfwd-bridge");
 	if (!rc)
-		rc = fdt_setprop_u32(fdt, node, "riscv,domain", target);
+		rc = fdt_setprop_u32(fdt, bridge, "riscv,domain", target);
 	if (!rc)
-		rc = fdt_setprop_u32(fdt, node, "riscv,sbi-mpxy-channel-id",
+		rc = fdt_setprop_u32(fdt, bridge, "riscv,sbi-mpxy-channel-id",
 				     DOM_CHANNEL_BRIDGE);
-	node = rc ? rc : fdt_add_subnode(fdt, node, "source0");
+	node = rc ? rc : fdt_add_subnode(fdt, bridge, "source0");
 	if (node < 0)
 		return node;
 	rc = set_string(fdt, node, "compatible", "riscv,rpmi-mpxy-reqfwd-mm");
@@ -380,6 +433,12 @@ static int add_bridge(void *fdt, uint32_t target, uint32_t source,
 	if (!rc)
 		rc = fdt_setprop_u32(fdt, node, "riscv,mm-memregion",
 				     memregion);
+	/*
+	 * Last: a node added elsewhere moves the offsets of what comes after
+	 * it, the bridge's included.
+	 */
+	if (!rc)
+		rc = add_tee_channels(fdt, bridge, target, source);
 	return rc;
 }
 

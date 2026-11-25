@@ -60,6 +60,19 @@ struct dom_shared {
  */
 #define DOM_CHANNEL_BRIDGE UL(0x3002)
 #define DOM_CHANNEL_BRIDGE_MM UL(0x3003)
+/*
+ * The TEE group (CONFIG_MPXY_RPMI_TEE): "untrusted" is an REE with a channel
+ * bridged to "trusted", a TEE with one of its own and one service, whose
+ * TEE_CALL answers the data bytes in reverse order, each xor TEE_XOR.
+ */
+#define DOM_CHANNEL_TEE UL(0x3004)
+#define DOM_CHANNEL_TEE_TRUSTED UL(0x3005)
+#define TEE_XOR 0x5a
+#define TEE_SERVICE_UUID                                                    \
+	{                                                                   \
+		0x48, 0x61, 0x78, 0xe0, 0xe7, 0xf8, 0x11, 0xe3, 0xbc, 0x5e, \
+			0x00, 0x02, 0xa5, 0xd5, 0xc5, 0x1b                  \
+	}
 #define MM_IN_OFFSET U(0x400)
 #define MM_OUT_OFFSET U(0x600)
 #define MM_AREA_SIZE U(0x200)
@@ -78,6 +91,8 @@ struct dom_shared {
 	BIT(11) /* a message longer than the channel's MSG_MAX_LEN */
 #define MM_SAW_OWN_CHANNELS \
 	BIT(12) /* its REQUEST_FORWARD channel, and not the MM one */
+#define MM_SAW_TEE BIT(13) /* a TEE_CALL served (bridge_serve) */
+#define MM_SAW_TEE_SELF BIT(14) /* ... for the endpoint it is, by its probe */
 #define MM_BAD BIT(15) /* something else was not as it should be */
 
 /*

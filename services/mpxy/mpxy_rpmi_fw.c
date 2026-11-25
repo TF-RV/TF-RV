@@ -75,32 +75,13 @@
 #include <util.h>
 
 #include "mpxy_rpmi.h"
+#include "mpxy_rpmi_fw.h"
 
 #define MM_VERSION RPMI_VERSION(1, 0)
 #define GROUP_VERSION RPMI_VERSION(1, 0)
 #define DEFAULT_TIMEOUT_US 1000000
 /* Of a forwarded message, in REQFWD_NEW_MESSAGE: its header and a bit. */
 #define NEW_MESSAGE_BYTES 16
-
-struct fw_channel {
-	struct mpxy_channel ch;
-	uint16_t group;
-	/* REQUEST_FORWARD */
-	struct reqfwd_queue *queue;
-	const struct domain *owner;
-	bool wakeup_ssip;
-	bool retrieve_waits;
-	unsigned long notify_enabled;
-	unsigned long new_message; /* atomic: announced, not fetched yet */
-	/* ... of a bridge: the channels it takes requests from */
-	bool bridge;
-	struct fw_channel *sources, *next_source;
-	/* MANAGEMENT_MODE */
-	struct fw_channel *bridge_target; /* NULL: by the queue alone */
-	unsigned int target;
-	uint64_t shmem_base, shmem_size;
-	unsigned long token; /* atomic */
-};
 
 static struct fw_channel pool[CONFIG_MPXY_RPMI_FW_MAX_CHANNELS];
 static unsigned int pool_used;
@@ -199,20 +180,23 @@ static long fw_read_attr(struct mpxy_channel *ch, uint32_t id, uint32_t *val)
 	}
 }
 
-/* The answer is a status and nothing else. */
-static long status_only(uint32_t *buf, unsigned long *resp_len, int status)
+long fw_status_only(uint32_t *buf, unsigned long *resp_len, int status)
 {
 	buf[0] = (uint32_t)status;
 	*resp_len = 4;
 	return SBI_SUCCESS;
 }
 
-/*
- * ENABLE_NOTIFICATION of both groups: (EVENT_ID, REQ_STATE) -> (STATUS, STATE).
- */
-static long enable_notification(struct fw_channel *c, uint32_t *buf,
-				unsigned long len, unsigned long *resp_len,
-				uint32_t event)
+#define status_only fw_status_only
+
+uint16_t fw_token(struct fw_channel *c)
+{
+	return (uint16_t)atomic_add_ulong(&c->token, 1);
+}
+
+long fw_enable_notification(struct fw_channel *c, uint32_t *buf,
+			    unsigned long len, unsigned long *resp_len,
+			    uint32_t event)
 {
 	if (len != 8 || buf[1] > 2)
 		return status_only(buf, resp_len, RPMI_ERR_INVALID_PARAM);
@@ -225,6 +209,8 @@ static long enable_notification(struct fw_channel *c, uint32_t *buf,
 	*resp_len = 8;
 	return SBI_SUCCESS;
 }
+
+#define enable_notification fw_enable_notification
 
 /*
  * ---- REQUEST_FORWARD ------------------------------------------------------
@@ -361,19 +347,9 @@ static long fw_get_events(struct mpxy_channel *ch, void *buf, unsigned long max,
  * ---- forwarding a request -------------------------------------------------
  */
 
-/*
- * Forward 'msg' ('len' bytes, header first) to the domain behind channel
- * 'c', and answer with what it is completed with, 'rsp_max' bytes at most:
- * on this very hart, when the channel is a bridge's source and the hart
- * can go there, in which case the answer is mpxy_context_resumed()'s to
- * give later and this returns SBI_SUCCESS with nothing in 'buf'; else
- * through the queue, waiting here. Returns an RPMI status: 0 and the
- * answer in 'buf' (*resp_len bytes), or a negative error. 'mm' and
- * 'out_size' are MM_COMMUNICATE's check on the answer.
- */
-static int fw_forward(struct fw_channel *c, const void *msg, size_t len,
-		      bool mm, uint32_t out_size, uint32_t *buf,
-		      unsigned long rsp_max, unsigned long *resp_len)
+int fw_forward(struct fw_channel *c, unsigned int target, const void *msg,
+	       size_t len, bool mm, uint32_t out_size, uint32_t *buf,
+	       unsigned long rsp_max, unsigned long *resp_len)
 {
 	struct reqfwd_queue *queue = NULL;
 	size_t rsp_len = 0;
@@ -381,8 +357,9 @@ static int fw_forward(struct fw_channel *c, const void *msg, size_t len,
 
 	rsp_max = MIN(rsp_max, (unsigned long)CONFIG_MPXY_MSG_MAX_LEN);
 	/* With this very hart, where that gets the request there... */
-	if (c->bridge_target && len <= sizeof(slots->msg) &&
-	    domain_enterable(domain_by_index(c->target))) {
+	if (c->bridge_target && target == c->target &&
+	    len <= sizeof(slots->msg) &&
+	    domain_enterable(domain_by_index(target))) {
 		struct bridge_slot *s = slot_of(this_domain_key());
 
 		*s = (struct bridge_slot){
@@ -402,7 +379,7 @@ static int fw_forward(struct fw_channel *c, const void *msg, size_t len,
 	 * ... or else the domain that hosts it has to be there to take
 	 * requests.
 	 */
-	queue = reqfwd_queue_of(c->target);
+	queue = reqfwd_queue_of(target);
 	if (!queue)
 		return RPMI_ERR_NOT_SUPPORTED;
 	rc = reqfwd_send(queue, msg, len, buf, rsp_max, &rsp_len,
@@ -481,7 +458,8 @@ static long mm_service(struct fw_channel *c, uint32_t service, uint32_t *buf,
 	memcpy(fwd.data, buf, sizeof(fwd.data));
 	out_size = buf[3];
 
-	rc = fw_forward(c, &fwd, sizeof(fwd), true, out_size, buf, 8, &got);
+	rc = fw_forward(c, c->target, &fwd, sizeof(fwd), true, out_size, buf,
+			8, &got);
 	if (!rc) {
 		*resp_len = got;
 		return SBI_SUCCESS;
@@ -630,9 +608,21 @@ static long fw_send(struct mpxy_channel *ch, uint32_t msg_id, void *buf,
 		return SBI_ERR_INVALID_PARAM;
 	if (!resp_len || resp_max < 20)
 		return SBI_ERR_NOT_SUPPORTED;
-	rc = c->group == RPMI_GROUP_REQUEST_FORWARD ?
-		     reqfwd_service(c, msg_id, buf, len, resp_max, &got) :
-		     mm_service(c, msg_id, buf, len, &got);
+	switch (c->group) {
+	case RPMI_GROUP_REQUEST_FORWARD:
+		rc = reqfwd_service(c, msg_id, buf, len, resp_max, &got);
+		break;
+	case RPMI_GROUP_MANAGEMENT_MODE:
+		rc = mm_service(c, msg_id, buf, len, &got);
+		break;
+#ifdef CONFIG_MPXY_RPMI_TEE
+	case RPMI_GROUP_TEE:
+		rc = tee_service(c, msg_id, buf, len, resp_max, &got);
+		break;
+#endif
+	default:
+		return SBI_ERR_NOT_SUPPORTED;
+	}
 	*resp_len = got;
 	return rc;
 }
@@ -643,8 +633,7 @@ static const struct mpxy_channel_ops fw_ops = {
 	.get_events = fw_get_events,
 };
 
-static struct fw_channel *fw_channel_new(const void *fdt, int node,
-					 uint16_t group)
+struct fw_channel *fw_channel_new(const void *fdt, int node, uint16_t group)
 {
 	struct fw_channel *c = &pool[pool_used];
 	const struct domain *owner = NULL;
@@ -684,6 +673,20 @@ static struct fw_channel *fw_channel_new(const void *fdt, int node,
 	    !IS_ALIGNED(c->ch.msg_data_max_len, 4))
 		return NULL;
 	return c;
+}
+
+int fw_channel_commit(struct fw_channel *c, struct fw_channel *bridge)
+{
+	if (mpxy_channel_register(&c->ch))
+		return -1;
+	pool_used++;
+	if (bridge) {
+		c->bridge_target = bridge;
+		c->target = bridge->owner->index;
+		c->next_source = bridge->sources;
+		bridge->sources = c;
+	}
+	return 0;
 }
 
 static int reqfwd_probe(const void *fdt, int node)
@@ -742,14 +745,8 @@ static int mm_channel_add(const void *fdt, int node,
 	c->shmem_base =
 		reg_pair_to_64(fdt32_to_cpu(base[0]), fdt32_to_cpu(base[1]));
 	c->shmem_size = BIT64(order);
-	if (mpxy_channel_register(&c->ch))
+	if (fw_channel_commit(c, bridge))
 		return -1;
-	pool_used++;
-	if (bridge) {
-		c->bridge_target = bridge;
-		c->next_source = bridge->sources;
-		bridge->sources = c;
-	}
 	pr_info("mpxy: channel %x, management mode of domain %s hosted by %s%s\n",
 		c->ch.id, c->owner->name, target->name,
 		bridge ? ", bridged" : "");
@@ -768,6 +765,15 @@ static int mm_probe(const void *fdt, int node)
 
 static const char *const bridge_mm_compatible[] = { "riscv,rpmi-mpxy-reqfwd-mm",
 						    NULL };
+#ifdef CONFIG_MPXY_RPMI_TEE
+static const char *const bridge_tee_compatible[] = {
+	"riscv,rpmi-mpxy-reqfwd-tee", NULL
+};
+#endif
+/* Every source there is: a source node is its bridge's to probe. */
+static const char *const bridge_source_compatible[] = {
+	"riscv,rpmi-mpxy-reqfwd-mm", "riscv,rpmi-mpxy-reqfwd-tee", NULL
+};
 
 static int bridge_probe(const void *fdt, int node)
 {
@@ -801,12 +807,21 @@ static int bridge_probe(const void *fdt, int node)
 		 * What is forwarded is a service group's messages: the ones
 		 * known here.
 		 */
-		if (!fdt_node_compatible_any(fdt, child, bridge_mm_compatible))
+		if (fdt_node_compatible_any(fdt, child, bridge_mm_compatible)) {
+			if (mm_channel_add(fdt, child, c->owner, c))
+				pr_warn("mpxy: bridge source %s: ignored (bad node)\n",
+					name);
+#ifdef CONFIG_MPXY_RPMI_TEE
+		} else if (fdt_node_compatible_any(fdt, child,
+						   bridge_tee_compatible)) {
+			if (tee_channel_add(fdt, child, c))
+				pr_warn("mpxy: bridge source %s: ignored (bad node)\n",
+					name);
+#endif
+		} else {
 			pr_warn("mpxy: bridge source %s: not a service group served here\n",
 				name);
-		else if (mm_channel_add(fdt, child, c->owner, c))
-			pr_warn("mpxy: bridge source %s: ignored (bad node)\n",
-				name);
+		}
 	}
 	return 0;
 }
@@ -848,7 +863,7 @@ static int bridge_source_probe(const void *fdt, int node)
 
 DRIVER_DEFINE(mpxy_rpmi_reqfwd_source) = {
 	.name = "mpxy-rpmi-reqfwd-source",
-	.compatible = bridge_mm_compatible,
+	.compatible = bridge_source_compatible,
 	.stage = DRIVER_STAGE_LATE,
 	.mmode_only = true,
 	.probe = bridge_source_probe,

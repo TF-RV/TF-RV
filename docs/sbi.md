@@ -478,8 +478,24 @@ bindings are the ones proposed for the same, under `riscv,` names.
   `riscv,domain` and a `riscv,sbi-mpxy-channel-id` of its own. A child
   says which service group it carries: `riscv,rpmi-mpxy-reqfwd-mm` is a
   MANAGEMENT_MODE channel as above (with `riscv,mm-memregion`), hosted by
-  the bridge's domain. A `...-tee` child is reported and left out until
-  that group is ratified.
+  the bridge's domain; `riscv,rpmi-mpxy-reqfwd-tee` is the TEE group
+  below, for the bridge's source domain.
+* `riscv,rpmi-mpxy-tee` is the TEE service group of RPMI 2.0, served by
+  the firmware as the "framework" that group puts between its endpoints.
+  **Experimental** (`MPXY_RPMI_TEE`, said at every boot): the group is
+  not ratified, and what is here follows the revision under review. A
+  domain with such a channel is an endpoint, its id the domain's index
+  plus one; with `riscv,tee-endpoint` it is a TEE, and
+  `riscv,tee-services` lists the services it implements, 16-byte UUIDs.
+  The probes (`TEE_PROBE_SYSTEM`, `_SELF`, `_ENDPOINT`, `_SERVICE`,
+  `_FEATURES`) say what the tree set up. `TEE_CALL` is forwarded to its
+  target as the RPMI message it is, through the target's REQUEST_FORWARD
+  channel, or with the hart when the caller's channel is a source of the
+  target's bridge; what the target completes it with is the caller's
+  answer, status first. The sender must be who it says, the target must
+  exist and, where it lists services, implement the one named. The rest
+  of the group (memory parcels, signals, lifecycle) answers
+  `RPMI_ERR_NOT_SUPPORTED` for now.
 
 **The bridge's transport.** Domains with harts of their own use the queue.
 A bridge also serves domains that share a hart, which is what a trusted
@@ -597,8 +613,9 @@ with `IMAGE_SBITEST` disabled.
 
 1. **RPMI**: a wired P2A doorbell interrupt (an MSI one is there). Of the
    groups a firmware can serve itself, request forwarding between domains
-   and the management mode built on it are there; the TEE group waits for
-   its ratification.
+   and the management mode built on it are there; the TEE group is
+   served as an experiment, from a revision that is not ratified, and
+   its memory parcels, signals and lifecycle calls are not there yet.
 2. The firmware's size is a build-time constant, and so is the most harts
    it can manage (a bit in a hart mask each). What there is
    of harts, domains and regions is counted at boot.

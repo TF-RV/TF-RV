@@ -69,6 +69,25 @@ config MPXY_RPMI_FW_MAX_CHANNELS
 	depends on MPXY_RPMI_FW
 	default 8
 
+config MPXY_RPMI_TEE
+	bool "RPMI TEE service group served by the firmware (EXPERIMENTAL)"
+	depends on MPXY_RPMI_FW
+	help
+	  The TEE service group of RPMI 2.0, which is not ratified: what a
+	  trusted execution environment and the operating system next to it
+	  talk through when the SBI implementation is the framework between
+	  them. Each is a domain with a "riscv,rpmi-mpxy-tee" channel, or
+	  one bridged to the other's domain ("riscv,rpmi-mpxy-reqfwd-tee"
+	  under a bridge); TEE_CALL goes from one to the other as a forwarded
+	  request, the probes describe what the tree set up. The group
+	  follows the revision under review and changes with it: not for a
+	  product, and said so at every boot.
+
+config MPXY_RPMI_TEE_MAX_SERVICES
+	int "Services (UUIDs) an endpoint can list"
+	depends on MPXY_RPMI_TEE
+	default 4
+
 config MPXY_RPMI_MAX_CHANNELS
 	int "Maximum number of RPMI channels"
 	depends on MPXY_RPMI

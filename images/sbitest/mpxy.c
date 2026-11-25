@@ -106,9 +106,11 @@ static void test_shmem(void)
 
 /*
  * The PuC's four, and with domains the two of ours the firmware serves
- * (domain.c).
+ * (domain.c), three with the TEE group.
  */
-#ifdef CONFIG_QEMU_VIRT_DOMAINS
+#if defined(CONFIG_QEMU_VIRT_DOMAINS) && defined(CONFIG_MPXY_RPMI_TEE)
+#define NR_CHANNELS 7
+#elif defined(CONFIG_QEMU_VIRT_DOMAINS)
 #define NR_CHANNELS 6
 #else
 #define NR_CHANNELS 4

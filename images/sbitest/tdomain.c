@@ -12,6 +12,7 @@
 
 #include <riscv/csr.h>
 #include <atomic.h>
+#include <compiler.h>
 #include <io.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -244,10 +245,14 @@ void services_clean(unsigned long *mem)
 #define MPXY_GET_NOTIFICATIONS 7
 #define MPXY_ATTR_MSI_CONTROL 7
 #define RPMI_GROUP_MM 0x000b
+#define RPMI_GROUP_TEE 0x0010
 #define REQFWD_ENABLE_NOTIFICATION 1
 #define REQFWD_RETRIEVE 2
 #define REQFWD_COMPLETE 3
+#define TEE_PROBE_SELF 4
+#define TEE_CALL 0x17
 #define RPMI_ERR_NO_DATA (-14)
+#define RPMI_ERR_NOT_SUPPORTED (-2)
 #define MM_MSI_DATA U(0xfeed)
 
 /*
@@ -418,6 +423,37 @@ unsigned long instret_coarse(void)
 }
 
 /*
+ * A forwarded TEE_CALL, retrieved into 'msg' (header, then SENDER_ID,
+ * TARGET_ID, SERVICE[4], DATA_LEN, DATA): the service answers the bytes in
+ * reverse order, each xor TEE_XOR. 'self' is this endpoint's id, 0 if
+ * unknown.
+ */
+static void tee_call_serve(unsigned long channel, uint32_t *page,
+			   const uint32_t *msg, unsigned long len,
+			   uint32_t self, unsigned long *flags)
+{
+	const uint8_t *data = (const uint8_t *)&msg[9];
+	uint8_t *out = (uint8_t *)&page[2];
+	uint32_t data_len = msg[8];
+
+	if (len < 8 + 28 || data_len > len - 8 - 28) {
+		*flags |= MM_BAD;
+		data_len = 0;
+	}
+	if (self && msg[3] == self)
+		*flags |= MM_SAW_TEE_SELF;
+	for (uint32_t i = 0; i < data_len; i++)
+		out[i] = data[data_len - 1 - i] ^ TEE_XOR;
+	page[0] = 0;
+	page[1] = data_len;
+	if (reqfwd_call(channel, page, REQFWD_COMPLETE,
+			8 + ROUNDUP2(data_len, 4)))
+		*flags |= MM_BAD;
+	else
+		*flags |= MM_SAW_TEE;
+}
+
+/*
  * Requests of the bridge. Nothing here gives the hart back: asking for a
  * message when there is none does, and so does completing one; either call
  * returns when the hart comes with the next request.
@@ -426,24 +462,52 @@ static unsigned long bridge_serve(unsigned long hartid, unsigned long count)
 {
 	uint32_t *page = (uint32_t *)(DOM_TMEM + 0x40000 + 0x1000 * hartid);
 	unsigned long flags = 0, served = 0;
-	uint32_t msg[8] = {};
+	uint32_t msg[64] = {}, self = 0;
 
 	if (sbi_call3(SBI_EXT_MPXY, MPXY_SET_SHMEM, (unsigned long)page, 0, 0)
 	    .error)
 		return MM_BAD;
+	/* Who this is, as the TEE group's endpoint, if it has the channel. */
+	if (!reqfwd_call(DOM_CHANNEL_TEE_TRUSTED, page, TEE_PROBE_SELF, 0))
+		self = page[1];
 	while (served < count) {
-		page[0] = 0;
-		/* One piece: the bridge's channel has room for the 24 bytes. */
-		if (reqfwd_call(DOM_CHANNEL_BRIDGE, page, REQFWD_RETRIEVE, 4) ||
-		    page[1] || page[2] != 24) {
+		unsigned long got = 0;
+		long rc = 0;
+
+		do {
+			page[0] = (uint32_t)got;
+			rc = reqfwd_call(DOM_CHANNEL_BRIDGE, page,
+					 REQFWD_RETRIEVE, 4);
+			if (rc || got + page[2] > sizeof(msg))
+				break;
+			for (uint32_t i = 0; i < page[2]; i += 4)
+				msg[(got + i) / 4] = page[3 + i / 4];
+			got += page[2];
+		} while (page[1]);
+		if (rc || got < 8) {
 			flags |= MM_BAD;
 			break;
 		}
-		for (uint32_t i = 0; i < 6; i++)
-			msg[i] = page[3 + i];
-		if ((msg[0] & 0xffff) != RPMI_GROUP_MM)
+		switch (msg[0] & 0xffff) {
+		case RPMI_GROUP_MM:
+			if (got != 24)
+				flags |= MM_BAD;
+			mm_communicate(DOM_CHANNEL_BRIDGE, page, msg, &flags);
+			break;
+		case RPMI_GROUP_TEE:
+			if (((msg[0] >> 16) & 0xff) == TEE_CALL) {
+				tee_call_serve(DOM_CHANNEL_BRIDGE, page, msg,
+					       got, self, &flags);
+				break;
+			}
+			fallthrough;
+		default:
 			flags |= MM_BAD;
-		mm_communicate(DOM_CHANNEL_BRIDGE, page, msg, &flags);
+			page[0] = (uint32_t)RPMI_ERR_NOT_SUPPORTED;
+			reqfwd_call(DOM_CHANNEL_BRIDGE, page, REQFWD_COMPLETE,
+				    4);
+			break;
+		}
 		served++;
 	}
 	sbi_call3(SBI_EXT_MPXY, MPXY_SET_SHMEM, ~UL(0), ~UL(0), 0);
