@@ -3,6 +3,8 @@
 
 images-$(CONFIG_IMAGE_FIRMWARE) += firmware
 
+# The product: the output files carry the project's name alone.
+firmware-file     := tf-rv
 firmware-dirs     := core core/runtime lib drivers services \
 		    platform/$(CONFIG_PLATFORM_DIR) images/firmware
 firmware-ldscript := $(SRCTREE)/images/firmware/firmware.ld.S

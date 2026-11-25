@@ -13,10 +13,10 @@ QEMU_ARGS ?=
 # -bios takes the loader when it is enabled (it jumps to the firmware loaded
 # by the generic loader device), the firmware otherwise.
 ifneq ($(CONFIG_IMAGE_LOADER),)
-qemu-images = -bios $(1)/images/loader/loader.bin \
-	      -device loader,file=$(1)/images/firmware/firmware.bin,addr=$(CONFIG_LOADER_NEXT_STAGE_ADDR)
+qemu-images = -bios $(1)/tf-rv-loader.bin \
+	      -device loader,file=$(1)/tf-rv.bin,addr=$(CONFIG_LOADER_NEXT_STAGE_ADDR)
 else
-qemu-images = -bios $(1)/images/firmware/firmware.bin
+qemu-images = -bios $(1)/tf-rv.bin
 endif
 
 # Next stage: QEMU_KERNEL=<Image> boots a kernel (QEMU loads it where
@@ -27,7 +27,7 @@ QEMU_KERNEL ?=
 ifneq ($(QEMU_KERNEL),)
 qemu-images += -kernel $(QEMU_KERNEL)
 else ifneq ($(CONFIG_IMAGE_SBITEST),)
-qemu-images += -device loader,file=$(1)/images/sbitest/sbitest.bin,addr=$(CONFIG_SBITEST_LOAD_ADDR)
+qemu-images += -device loader,file=$(1)/tf-rv-test.bin,addr=$(CONFIG_SBITEST_LOAD_ADDR)
 endif
 
 define plat-run

@@ -58,12 +58,12 @@ check-toolchain:
 	@echo "LD      : $(LD)"
 	@echo "ARCH    : -march=$(MARCH) -mabi=$(MABI)"
 	@echo "PLATFORM: $(CONFIG_PLATFORM_NAME) (platform/$(CONFIG_PLATFORM_DIR))"
-	@echo "IMAGES  : $(images-y)"
+	@echo "IMAGES  : $(foreach i,$(images-y),$(i) ($($(i)-file).bin))"
 endif
 
 .PHONY: clean distclean
 clean:
-	$(call cmd,CLEAN,$(O)/images) rm -rf $(O)/images $(O)/include/generated/version.h
+	$(call cmd,CLEAN,$(O)/images) rm -rf $(O)/images $(images-outputs) $(O)/include/generated/version.h
 distclean:
 	$(call cmd,CLEAN,$(O)) rm -rf $(O)
 
@@ -82,7 +82,7 @@ help:
 	@for f in $(notdir $(wildcard $(SRCTREE)/configs/*_defconfig)); do echo "  $$f"; done
 	@echo "  menuconfig / olddefconfig / savedefconfig"
 	@echo "Build:"
-	@echo "  all (default)    build enabled images into O=$(O)"
+	@echo "  all (default)    build enabled images into O=$(O) (tf-rv.bin, ...)"
 	@echo "  dump             disassembly of every image"
 	@echo "  run              run on the platform simulator (if the platform provides one)"
 	@echo "  check-toolchain  print the resolved toolchain and target"

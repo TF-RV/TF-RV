@@ -131,6 +131,7 @@ images is compiled twice, once per image, with that image's flags.
 
 ```
 images-$(CONFIG_IMAGE_FIRMWARE) += firmware
+firmware-file     := tf-rv                # the output files' name
 firmware-dirs     := core core/runtime lib drivers services \
                     platform/$(CONFIG_PLATFORM_DIR) images/firmware
 firmware-ldscript := $(SRCTREE)/images/firmware/firmware.ld.S
@@ -157,8 +158,20 @@ where it is linked for. Assembly stays non-PIC: `la` must not go through a
 GOT that is not relocated yet. Objects depend on their `image.mk`, where
 such flags live.
 
-Outputs: `<name>.elf`, `<name>.bin`, `<name>.map`, `<name>.ld`, and
-`<name>.dump` with `make dump`. `$(O)/include/generated/version.h` carries
+## Outputs
+
+The deliverables sit at the top of the build directory and carry the
+project's name, so that they say what they are wherever they are copied:
+
+| image      | files                            | what it is                              |
+|------------|----------------------------------|-----------------------------------------|
+| `firmware` | `tf-rv.bin`, `tf-rv.elf`         | the product: the M-mode firmware        |
+| `loader`   | `tf-rv-loader.bin`, `.elf`       | the optional first stage that loads it  |
+| `sbitest`  | `tf-rv-test.bin`, `.elf`         | the S-mode test payload                 |
+
+Each comes with a `.map`, and a `.dump` with `make dump`. The preprocessed
+linker script, `<name>.ld`, and the objects stay under
+`$(O)/images/<name>/`. `$(O)/include/generated/version.h` carries
 `PROJECT_NAME`, `PROJECT_VERSION` (with `git describe`) and `BUILD_TARGET`.
 
 ## Platforms

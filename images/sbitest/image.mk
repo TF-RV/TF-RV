@@ -3,6 +3,7 @@
 
 images-$(CONFIG_IMAGE_SBITEST) += sbitest
 
+sbitest-file     := tf-rv-test
 # S-mode: none of the M-mode core, only the libraries.
 sbitest-dirs     := lib images/sbitest
 sbitest-ldscript := $(SRCTREE)/images/sbitest/sbitest.ld.S

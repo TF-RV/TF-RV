@@ -5,11 +5,14 @@
 # Multi-image build. Each images/<name>/image.mk registers itself with
 #
 #   images-$(CONFIG_IMAGE_<NAME>) += <name>
+#   <name>-file     := <what the output files are called; <name> by default>
 #   <name>-dirs     := <source directories, relative to the tree, each with a sub.mk>
 #   <name>-ldscript := <linker script, run through the C preprocessor>
 #   <name>-cflags / -asflags / -cppflags / -ldflags := <image-wide extra flags>
 #
-# and gets $(O)/images/<name>/<name>.{elf,bin,map,ld} plus obj/ underneath.
+# and gets $(O)/<file>.{elf,bin,map,dump}, the deliverables at the top of the
+# build directory, with the preprocessed linker script and the objects under
+# $(O)/images/<name>/.
 
 include $(SRCTREE)/mk/subdir.mk
 
@@ -29,6 +32,7 @@ $(VERSION_H): FORCE
 images-y :=
 images-targets :=
 images-dumps :=
+images-outputs :=
 include $(wildcard $(SRCTREE)/images/*/image.mk)
 
 # $(call build-image,<name>)
@@ -41,14 +45,16 @@ $$(if $$(filter-out $$(words $$(sort $$($(1)-objs))),$$(words $$($(1)-objs))),\
 	$$(error image $(1): two sources map to the same object file (same basename, \
 	different extension?): $$(sort $$(filter $$(sort $$($(1)-objs)),$$($(1)-objs)))))
 
+$(1)-file := $$(or $$($(1)-file),$(1))
 $(1)-out := $(O)/images/$(1)
-$(1)-elf := $$($(1)-out)/$(1).elf
-$(1)-bin := $$($(1)-out)/$(1).bin
+$(1)-elf := $(O)/$$($(1)-file).elf
+$(1)-bin := $(O)/$$($(1)-file).bin
 $(1)-ld  := $$($(1)-out)/$(1).ld
-$(1)-map := $$($(1)-out)/$(1).map
-$(1)-dump := $$($(1)-out)/$(1).dump
+$(1)-map := $(O)/$$($(1)-file).map
+$(1)-dump := $(O)/$$($(1)-file).dump
 images-targets += $$($(1)-elf) $$($(1)-bin)
 images-dumps += $$($(1)-dump)
+images-outputs += $$($(1)-elf) $$($(1)-bin) $$($(1)-map) $$($(1)-dump)
 
 $$($(1)-out)/obj/%.o: $(SRCTREE)/%.c $$($(1)-sub-mk) $(SRCTREE)/images/$(1)/image.mk | $(VERSION_H)
 	$(q)mkdir -p $$(@D)

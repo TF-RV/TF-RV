@@ -54,7 +54,7 @@ jobs:
         run: |
           sed -i 's/^CONFIG_FIRMWARE_NEXT_STAGE_ADDR=.*/CONFIG_FIRMWARE_NEXT_STAGE_ADDR=0x80e00000/' build/.config
           make olddefconfig
-          MAKEARGS="W=1 QEMU_KERNEL=build/images/sbitest/sbitest.bin ${{ matrix.toolchain == 'llvm' && 'LLVM=1' || 'LD=riscv64-linux-gnu-ld' }}" sh scripts/boot-test.sh build
+          MAKEARGS="W=1 QEMU_KERNEL=build/tf-rv-test.bin ${{ matrix.toolchain == 'llvm' && 'LLVM=1' || 'LD=riscv64-linux-gnu-ld' }}" sh scripts/boot-test.sh build
 
   # One image, no board in it: the device tree of three QEMU machines.
   generic:

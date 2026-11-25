@@ -13,11 +13,11 @@ QEMU_MEM  ?= 256
 QEMU_ARGS ?=
 QEMU_KERNEL ?=
 
-qemu-images = -bios $(1)/images/firmware/firmware.bin
+qemu-images = -bios $(1)/tf-rv.bin
 ifneq ($(QEMU_KERNEL),)
 qemu-images += -kernel $(QEMU_KERNEL)
 else ifneq ($(CONFIG_IMAGE_SBITEST),)
-qemu-images += -device loader,file=$(1)/images/sbitest/sbitest.bin,addr=$(CONFIG_SBITEST_LOAD_ADDR)
+qemu-images += -device loader,file=$(1)/tf-rv-test.bin,addr=$(CONFIG_SBITEST_LOAD_ADDR)
 endif
 
 define plat-run
