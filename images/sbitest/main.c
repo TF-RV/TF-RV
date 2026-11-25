@@ -579,6 +579,31 @@ static void test_seed(unsigned long fdt_addr, unsigned long hartid)
 	      trap_cause);
 }
 
+/*
+ * Zicntr: the firmware makes cycle, time and instret readable, and says so
+ * in a tree that lists extensions.
+ */
+static void test_zicntr(unsigned long fdt_addr, unsigned long hartid)
+{
+	const void *fdt = (const void *)fdt_addr;
+	const char *ext = NULL;
+	int node = 0, len = 0;
+
+	if (!fdt_addr || fdt_check_header(fdt))
+		return;
+	fdt_for_each_subnode(node, fdt, fdt_path_offset(fdt, "/cpus")) {
+		const fdt32_t *reg = fdt_getprop(fdt, node, "reg", NULL);
+
+		if (reg && fdt32_to_cpu(*reg) == hartid)
+			ext = fdt_getprop(fdt, node, "riscv,isa-extensions",
+					  &len);
+	}
+	if (!ext)
+		return;
+	CHECK(fdt_stringlist_contains(ext, len, "zicntr"),
+	      "zicntr missing from the boot hart's riscv,isa-extensions");
+}
+
 static void test_traps(void)
 {
 	unsigned long val = 0, addr = 0;
@@ -1659,6 +1684,7 @@ void test_main(unsigned long hartid, unsigned long fdt)
 	test_legacy();
 	test_traps();
 	test_seed(fdt, hartid);
+	test_zicntr(fdt, hartid);
 	test_pmu(fdt);
 	test_fwft();
 	test_sse(hartid);

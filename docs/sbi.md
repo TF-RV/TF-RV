@@ -168,7 +168,11 @@ machine-level interrupt controllers are disabled, and so are the harts the
 firmware does not manage and the idle states (`riscv,idle-state`) whose
 `riscv,sbi-suspend-param` is a suspend type `sbi_hart_suspend()` would
 refuse here: a reserved one, or one of the platform's without a platform
-backend that has any.
+backend that has any. A cpu node that lists its extensions
+(`riscv,isa-extensions`) and leaves out `zicntr` gets it added: cycle, time
+and instret are readable below M-mode on this firmware whether the hart
+has them or not, time from the timer and the counters from the machine
+ones; a tree with only the `riscv,isa` string is left as it is.
 
 ### Interrupt controllers
 

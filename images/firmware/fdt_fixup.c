@@ -26,6 +26,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <util.h>
+#include <timer.h>
 
 #include "fdt_fixup.h"
 
@@ -137,6 +138,37 @@ static int disable_unmanaged_harts(void *fdt)
 }
 
 /*
+ * Zicntr: cycle, time and instret readable below M-mode. The firmware makes
+ * them so whether the hart does or not, time from the timer where the CSR
+ * is missing and the other two from the machine counters, so a cpu node
+ * that lists its extensions and leaves zicntr out gets it added. A tree
+ * with only the riscv,isa string is left as it is: the list is not the
+ * firmware's to start.
+ */
+static int claim_zicntr(void *fdt)
+{
+	const char *prop = "riscv,isa-extensions";
+	int cpus = fdt_path_offset(fdt, "/cpus"), cpu = 0, len = 0, rc = 0;
+
+	if (cpus < 0 || !(hart_has(HART_FEAT_TIME_CSR) || timer_available()))
+		return 0;
+	fdt_for_each_subnode(cpu, fdt, cpus) {
+		const char *type = fdt_getprop(fdt, cpu, "device_type", NULL);
+		const char *ext = fdt_getprop(fdt, cpu, prop, &len);
+
+		if (!type || strcmp(type, "cpu") || !ext ||
+		    !fdt_node_enabled(fdt, cpu) ||
+		    fdt_stringlist_contains(ext, len, "zicntr"))
+			continue;
+		rc = fdt_appendprop(fdt, cpu, prop, "zicntr",
+				    (int)sizeof("zicntr"));
+		if (rc)
+			return rc;
+	}
+	return 0;
+}
+
+/*
  * Machine-only and shared regions that lie in RAM: an OS would allocate them.
  */
 static int reserve_memregions(void *fdt)
@@ -227,6 +259,8 @@ void fdt_fixup(void *fdt)
 		rc = drivers_fdt_fixup(fdt);
 	if (!rc)
 		rc = disable_unmanaged_harts(fdt);
+	if (!rc)
+		rc = claim_zicntr(fdt);
 	if (!rc)
 		rc = disable_idle_states(fdt);
 	if (!rc)
