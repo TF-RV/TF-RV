@@ -494,9 +494,12 @@ static void test_indication(void)
 	 * the firmware finds them when it next talks to the PuC.
 	 */
 	WRITE_ONCE(msi_word, 0);
+	WRITE_ONCE(puc_later_go, 0);
 	page_a.w[0] = 2;
 	CHECK_RET(send(CH_TEST, PUC_TEST_NOTIFY_LATER, 4), SBI_SUCCESS);
 	CHECK(!READ_ONCE(msi_word), "an MSI before there was an event");
+	/* Now the model may: the check above is not a race against it. */
+	WRITE_ONCE(puc_later_go, 1);
 	if (READ_ONCE(puc_doorbell_rings)) {
 		CHECK(WAIT_FOR(READ_ONCE(msi_word) == MSI_DATA),
 		      "the P2A doorbell brought no MSI");

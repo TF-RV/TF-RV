@@ -76,6 +76,7 @@ static void enqueue(enum rpmi_queue q, const struct rpmi_hdr *hdr,
 /* SYSTEM_MSI state and target (address low, high, data) as they were set. */
 static uint32_t sysmsi_state[PUC_NUM_SYSMSI], sysmsi_target[PUC_NUM_SYSMSI][3];
 uint32_t puc_doorbell_rings;
+uint32_t puc_later_go;
 
 /* The P2A doorbell: the system MSI the device tree says it is, when enabled. */
 static void ring_p2a_doorbell(void)
@@ -457,7 +458,7 @@ void puc_poll(void)
 	struct rpmi_hdr hdr = {};
 	unsigned int words = 0;
 
-	if (later_count && now() >= later_at) {
+	if (later_count && READ_ONCE(puc_later_go) && now() >= later_at) {
 		if (READ_ONCE(puc_notifications_enabled))
 			notify(later_group, later_count);
 		later_count = 0;

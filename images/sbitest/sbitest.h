@@ -124,6 +124,11 @@ extern uint32_t puc_sysmsi_requests;
 #define PUC_CPPC_DB_VALUE 0x5a5a0001
 /* Times the model rang the P2A doorbell: the firmware has asked for that. */
 extern uint32_t puc_doorbell_rings;
+/*
+ * PUC_TEST_NOTIFY_LATER: the model holds its events until the test, done
+ * looking for what must not be there yet, says go.
+ */
+extern uint32_t puc_later_go;
 extern uint32_t puc_cppc_doorbell, puc_cppc_writes;
 /* The performance request fast channel of 'hart': (desired, reserved). */
 uint32_t *puc_cppc_fastchan(unsigned long hart);
