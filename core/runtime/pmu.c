@@ -26,7 +26,9 @@
 #define EVENT_TYPE(idx) (((idx) >> 16) & 0xf)
 #define EVENT_CODE(idx) ((idx) & 0xffff)
 /* Raw events: the low 48 bits of event_data are the select value. */
+/* The mhpmevent value in a raw event's data: 48 bits, 56 in the v2 form. */
 #define RAW_EVENT_MASK ULL(0xffffffffffff)
+#define RAW_EVENT_V2_MASK ULL(0xffffffffffffff)
 
 #define MAX_EVENT_RANGES 32
 #define MAX_EVENT_SELECTS 64
@@ -1250,8 +1252,15 @@ long pmu_counter_info(unsigned long idx, unsigned long *info)
 static uint32_t hw_event_lookup(uint32_t event_idx, uint64_t data,
 				uint64_t *select)
 {
-	if (EVENT_TYPE(event_idx) == SBI_PMU_EVENT_TYPE_HW_RAW) {
-		data &= RAW_EVENT_MASK;
+	unsigned int type = EVENT_TYPE(event_idx);
+
+	if (type == SBI_PMU_EVENT_TYPE_HW_RAW ||
+	    type == SBI_PMU_EVENT_TYPE_HW_RAW_V2) {
+		/* The code is zero; the data is the mhpmevent value itself. */
+		if (EVENT_CODE(event_idx))
+			return 0;
+		data &= type == SBI_PMU_EVENT_TYPE_HW_RAW ? RAW_EVENT_MASK :
+							    RAW_EVENT_V2_MASK;
 		for (unsigned int i = 0; i < nr_raw_events; i++)
 			if ((data & raw_events[i].mask) ==
 			    raw_events[i].select) {

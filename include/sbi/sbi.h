@@ -120,6 +120,7 @@
 #define SBI_PMU_EVENT_TYPE_HW 0
 #define SBI_PMU_EVENT_TYPE_HW_CACHE 1
 #define SBI_PMU_EVENT_TYPE_HW_RAW 2
+#define SBI_PMU_EVENT_TYPE_HW_RAW_V2 3 /* SBI v3.0: 56 bits of event data */
 #define SBI_PMU_EVENT_TYPE_FW 15
 
 #define SBI_PMU_HW_CPU_CYCLES 1

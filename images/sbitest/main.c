@@ -1307,7 +1307,7 @@ static void test_pmu_snapshot(unsigned long fw_first, unsigned long fw_mask,
 		  SBI_ERR_NO_SHMEM);
 }
 
-static void test_pmu(void)
+static void test_pmu(unsigned long fdt_addr)
 {
 	unsigned long total = 0, fw_first = ~UL(0), fw_mask = 0, hw = 0, fw = 0,
 		      idx = 0, val = 0;
@@ -1467,9 +1467,49 @@ static void test_pmu(void)
 	CHECK_RET(sbi_call(SBI_EXT_PMU, SBI_PMU_EVENT_GET_INFO, firmware_addr,
 			   0, 1, 0, 0),
 		  SBI_ERR_INVALID_ADDRESS);
+
+	/*
+	 * Raw events: an mhpmevent value, the first the tree maps where it
+	 * maps any, in the 48-bit form (type 2) and the 56-bit one of SBI
+	 * v3.0 (type 3), which must agree; a code other than zero is no raw
+	 * event.
+	 */
+	static struct {
+		uint32_t event_idx, output;
+		uint64_t event_data;
+	} __aligned(16) raw[3];
+	const void *tree = (const void *)fdt_addr;
+	const fdt32_t *p = NULL;
+	int node = fdt_node_offset_by_compatible(tree, -1, "riscv,pmu");
+	int len = 0;
+	uint64_t select = 1;
+
+	if (node >= 0)
+		p = fdt_getprop(tree, node, "riscv,raw-event-to-mhpmcounters",
+				&len);
+	if (p && len >= 20)
+		select = ((uint64_t)fdt32_to_cpu(p[0]) << 32) |
+			 fdt32_to_cpu(p[1]);
+	raw[0].event_idx = SBI_PMU_EVENT_TYPE_HW_RAW << 16;
+	raw[1].event_idx = SBI_PMU_EVENT_TYPE_HW_RAW_V2 << 16;
+	raw[2].event_idx = (SBI_PMU_EVENT_TYPE_HW_RAW_V2 << 16) | 1;
+	for (unsigned int i = 0; i < 3; i++) {
+		raw[i].event_data = select;
+		raw[i].output = 0;
+	}
+	CHECK_RET(sbi_call(SBI_EXT_PMU, SBI_PMU_EVENT_GET_INFO,
+			   (unsigned long)raw, 0, 3, 0, 0),
+		  SBI_SUCCESS);
+	CHECK((raw[0].output & 1) == (raw[1].output & 1),
+	      "raw %lx: the two forms disagree (%x, %x)", (unsigned long)select,
+	      raw[0].output, raw[1].output);
+	if (p && len >= 20)
+		CHECK(raw[1].output & 1, "raw %lx from the tree: unsupported",
+		      (unsigned long)select);
+	CHECK(!(raw[2].output & 1), "raw event with a code: supported");
 }
 #else
-static void test_pmu(void)
+static void test_pmu(unsigned long fdt_addr)
 {
 }
 #endif
@@ -1613,7 +1653,7 @@ void test_main(unsigned long hartid, unsigned long fdt)
 	test_legacy();
 	test_traps();
 	test_seed(fdt, hartid);
-	test_pmu();
+	test_pmu(fdt);
 	test_fwft();
 	test_sse(hartid);
 	test_dbtr();

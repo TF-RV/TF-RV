@@ -232,7 +232,10 @@ Hardware counter indices are the CSR offsets (0 = cycle, 2 = instret,
 events a programmable counter can count, and the mhpmevent value for each,
 comes from the `riscv,pmu` device tree node (`riscv,event-to-mhpmcounters`,
 `riscv,event-to-mhpmevent`, `riscv,raw-event-to-mhpmcounters`); without it
-only cycles and instructions are offered, on their fixed counters. A counter
+only cycles and instructions are offered, on their fixed counters. A raw
+event names its mhpmevent value in the event data, 48 bits of it in the
+original form (type 2), 56 in the one SBI v3.0 added (type 3); both are
+matched against the same table. A counter
 is handed out stopped (mcountinhibit); cycle and instret run freely while
 nobody owns them. With Smcntrpmf cycle and instret take the privilege
 filters of a counter configuration as well, and never count the firmware's
