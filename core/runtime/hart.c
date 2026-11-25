@@ -294,6 +294,13 @@ void hart_detect_features(void)
 				       envcfg_bit_sticks(ENVCFG_CDE_BIT) &&
 				       isa_allows("smcdeleg") &&
 				       isa_allows("ssccfg");
+	/* Zicfilp, Zicfiss: menvcfg.LPE and SSE are theirs to stick. */
+	features[HART_FEAT_ZICFILP] = features[HART_FEAT_MENVCFG] &&
+				      envcfg_bit_sticks(ENVCFG_LPE_BIT) &&
+				      isa_allows("zicfilp");
+	features[HART_FEAT_ZICFISS] = features[HART_FEAT_MENVCFG] &&
+				      envcfg_bit_sticks(ENVCFG_SSE_BIT) &&
+				      isa_allows("zicfiss");
 	if (csr_probe(CSR_MSECCFG, &val) && isa_allows("zkr")) {
 		csr_set(CSR_MSECCFG, MSECCFG_SSEED);
 		features[HART_FEAT_ZKR] = csr_read(CSR_MSECCFG) & MSECCFG_SSEED;
@@ -789,10 +796,12 @@ void __noreturn hart_enter_smode(unsigned long entry, unsigned long arg0,
 		     MSTATUS_SPIE | MSTATUS_SPP);
 	mstatus |= mode << MSTATUS_MPP_SHIFT;
 #if __RISCV_XLEN__ == 64
-	mstatus &= ~MSTATUS_MPV;
+	mstatus &= ~(MSTATUS_MPV | MSTATUS_MPELP);
 #else
 	if (hart_has(HART_FEAT_H))
 		csr_clear(CSR_MSTATUSH, MSTATUSH_MPV);
+	if (hart_has(HART_FEAT_ZICFILP))
+		csr_clear(CSR_MSTATUSH, MSTATUSH_MPELP);
 #endif
 	csr_write(mstatus, mstatus);
 

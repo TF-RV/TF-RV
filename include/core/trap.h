@@ -86,6 +86,34 @@ void __noreturn _trap_frame_return(const struct trap_regs *frame);
 /* Print the register file and panic. */
 void __noreturn trap_fatal(const struct trap_regs *regs, const char *what);
 
+/*
+ * Zicfilp: whether the interrupted code expected a landing pad, in
+ * mstatus.MPELP (mstatush on RV32) as the trap left it. Taken out of the
+ * saved status, which the hart leaves M-mode with, and put back.
+ */
+static inline bool trap_elp_take(unsigned long *mstatus)
+{
+#if __RISCV_XLEN__ == 64
+	bool elp = *mstatus & MSTATUS_MPELP;
+
+	*mstatus &= ~MSTATUS_MPELP;
+#else
+	bool elp = csr_read(CSR_MSTATUSH) & MSTATUSH_MPELP;
+
+	csr_clear(CSR_MSTATUSH, MSTATUSH_MPELP);
+#endif
+	return elp;
+}
+
+static inline void trap_elp_set(unsigned long *mstatus)
+{
+#if __RISCV_XLEN__ == 64
+	*mstatus |= MSTATUS_MPELP;
+#else
+	csr_set(CSR_MSTATUSH, MSTATUSH_MPELP);
+#endif
+}
+
 /* Runtime (firmware) only. */
 /* Deliver 'info' to S-mode (HS-mode) as if it had been delegated. */
 void trap_redirect(struct trap_regs *regs, const struct trap_info *info);

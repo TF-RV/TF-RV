@@ -96,6 +96,11 @@ static bool feature_exists(unsigned long feature)
 		return true;
 	if (!field || !hart_has(HART_FEAT_MENVCFG))
 		return false;
+	/* The tree has a veto over these two (<core/isa.h>). */
+	if (feature == SBI_FWFT_LANDING_PAD && !hart_has(HART_FEAT_ZICFILP))
+		return false;
+	if (feature == SBI_FWFT_SHADOW_STACK && !hart_has(HART_FEAT_ZICFISS))
+		return false;
 	old = envcfg_read();
 	ok = envcfg_update(field, field);
 	envcfg_write(old);

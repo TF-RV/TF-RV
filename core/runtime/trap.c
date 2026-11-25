@@ -77,6 +77,15 @@ void trap_redirect(struct trap_regs *regs, const struct trap_info *info)
 		}
 		mstatus |= MSTATUS_SDT;
 	}
+	/*
+	 * Zicfilp: the landing pad the interrupted code expected is for its
+	 * handler to expect after sret, as the hardware would have left it.
+	 */
+	if (hart_has(HART_FEAT_ZICFILP)) {
+		mstatus &= ~MSTATUS_SPELP;
+		if (trap_elp_take(&mstatus))
+			mstatus |= MSTATUS_SPELP;
+	}
 
 	if (hart_has(HART_FEAT_H)) {
 		/*

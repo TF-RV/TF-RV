@@ -35,14 +35,17 @@
 #define MSTATUS_TVM BIT(20)
 #define MSTATUS_TW BIT(21)
 #define MSTATUS_TSR BIT(22)
+#define MSTATUS_SPELP BIT(23) /* Zicfilp: S-mode previous ELP */
 #define MSTATUS_SDT BIT(24) /* Ssdbltrp: S-mode disable trap */
 /* Hypervisor extension: in mstatus on RV64, in mstatush on RV32. */
 #if __RISCV_XLEN__ == 64
 #define MSTATUS_GVA BIT(38)
 #define MSTATUS_MPV BIT(39)
+#define MSTATUS_MPELP BIT(41) /* Zicfilp: M-mode previous ELP */
 #else
 #define MSTATUSH_GVA BIT(6)
 #define MSTATUSH_MPV BIT(7)
+#define MSTATUSH_MPELP BIT(9)
 #endif
 /* Smdbltrp: M-mode disable trap. mstatus bit 42, mstatush bit 10. */
 #define MSTATUS_MDT_SHIFT 42

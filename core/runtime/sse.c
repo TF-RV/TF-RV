@@ -41,10 +41,11 @@ struct sse_event {
 #define INT_FLAGS_SPIE BIT(1)
 #define INT_FLAGS_SPV BIT(2)
 #define INT_FLAGS_SPVP BIT(3)
+#define INT_FLAGS_SPELP BIT(4)
 #define INT_FLAGS_SDT BIT(5)
 #define INT_FLAGS_VALID                                                    \
 	(INT_FLAGS_SPP | INT_FLAGS_SPIE | INT_FLAGS_SPV | INT_FLAGS_SPVP | \
-	 INT_FLAGS_SDT)
+	 INT_FLAGS_SPELP | INT_FLAGS_SDT)
 
 static const uint32_t local_ids[] = {
 	SSE_EVENT_LOCAL_HIGH_RAS,     SSE_EVENT_LOCAL_DOUBLE_TRAP,
@@ -313,6 +314,17 @@ static void inject(struct sse_event *e, struct trap_regs *regs)
 			flags |= INT_FLAGS_SDT;
 		mstatus |= MSTATUS_SDT;
 	}
+	/*
+	 * Zicfilp: as a trap would, SPELP takes the landing pad the
+	 * interrupted code expected, and the handler starts expecting none.
+	 */
+	if (hart_has(HART_FEAT_ZICFILP)) {
+		if (mstatus & MSTATUS_SPELP)
+			flags |= INT_FLAGS_SPELP;
+		mstatus &= ~MSTATUS_SPELP;
+		if (trap_elp_take(&mstatus))
+			mstatus |= MSTATUS_SPELP;
+	}
 	e->attr[SSE_ATTR_INTERRUPTED_FLAGS] = flags;
 	e->attr[SSE_ATTR_INTERRUPTED_SEPC] = csr_read(sepc);
 	e->attr[SSE_ATTR_INTERRUPTED_A6] = regs->a6;
@@ -397,6 +409,15 @@ bool sse_complete(struct trap_regs *regs)
 		mstatus &= ~MSTATUS_SDT;
 		if (flags & INT_FLAGS_SDT)
 			mstatus |= MSTATUS_SDT;
+	}
+	/* Zicfilp: sret makes SPELP the ELP; the saved SPELP comes back. */
+	if (hart_has(HART_FEAT_ZICFILP)) {
+		trap_elp_take(&mstatus);
+		if (mstatus & MSTATUS_SPELP)
+			trap_elp_set(&mstatus);
+		mstatus &= ~MSTATUS_SPELP;
+		if (flags & INT_FLAGS_SPELP)
+			mstatus |= MSTATUS_SPELP;
 	}
 	mstatus &= ~(MSTATUS_SIE | MSTATUS_SPP);
 	/* SIE cannot be set while SDT is. */

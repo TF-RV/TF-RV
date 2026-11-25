@@ -89,6 +89,9 @@ enum hart_feature {
 	/* the entropy source, which S-mode gets (mseccfg.SSEED) */
 	HART_FEAT_ZKR,
 	HART_FEAT_AIA, /* Smaia: the AIA's CSRs */
+	/* control flow integrity: landing pads, shadow stacks (menvcfg) */
+	HART_FEAT_ZICFILP,
+	HART_FEAT_ZICFISS,
 	/* the local RAS interrupts of the AIA, <core/ras.h> */
 	HART_FEAT_RAS_IRQ,
 	HART_FEAT_COUNT,

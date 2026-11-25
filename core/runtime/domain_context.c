@@ -114,6 +114,9 @@ struct domain_context {
 	struct trap_regs regs;
 	unsigned long sie, sip, stvec, sscratch, sepc, scause, stval, satp;
 	unsigned long scounteren, senvcfg, sstateen[4];
+#if __RISCV_XLEN__ == 32
+	bool elp; /* mstatush.MPELP: in the saved mstatus on RV64 */
+#endif
 	unsigned long hyp[HYP_CSR_COUNT];
 	uint64_t htimedelta, henvcfg, hstateen0, vstimecmp;
 	uint64_t timer;
@@ -461,6 +464,10 @@ static void context_save(struct domain_context *ctx,
 			 const struct trap_regs *regs)
 {
 	ctx->regs = *regs;
+#if __RISCV_XLEN__ == 32
+	ctx->elp = hart_has(HART_FEAT_ZICFILP) &&
+		   (csr_read(CSR_MSTATUSH) & MSTATUSH_MPELP);
+#endif
 	ctx->sie = csr_read(sie);
 	ctx->sip = csr_read(sip);
 	ctx->stvec = csr_read(stvec);
@@ -492,6 +499,13 @@ static void context_restore(struct domain_context *ctx, bool fresh)
 	struct domain *from = h->domain, *to = domain_of(ctx);
 
 	csr_write(sie, ctx->sie);
+#if __RISCV_XLEN__ == 32
+	if (hart_has(HART_FEAT_ZICFILP)) {
+		csr_clear(CSR_MSTATUSH, MSTATUSH_MPELP);
+		if (ctx->elp)
+			csr_set(CSR_MSTATUSH, MSTATUSH_MPELP);
+	}
+#endif
 	csr_write(stvec, ctx->stvec);
 	csr_write(sscratch, ctx->sscratch);
 	csr_write(sepc, ctx->sepc);
@@ -556,7 +570,9 @@ static void context_fresh(struct domain_context *ctx,
 		     MSTATUS_SPIE | MSTATUS_SPP | MSTATUS_FS | MSTATUS_VS |
 		     MSTATUS_SUM | MSTATUS_MXR | MSTATUS_SDT);
 #if __RISCV_XLEN__ == 64
-	mstatus &= ~(MSTATUS_MPV | MSTATUS_GVA);
+	mstatus &= ~(MSTATUS_MPV | MSTATUS_GVA | MSTATUS_MPELP);
+#else
+	ctx->elp = false;
 #endif
 	ctx->regs.mstatus = mstatus | (dom->next_mode << MSTATUS_MPP_SHIFT);
 	ctx->regs.mepc = dom->next_addr;

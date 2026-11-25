@@ -293,6 +293,16 @@ trap event; without a handler for it the hart is halted. SSE injection and
 completion save and restore SDT. None of this could be run: QEMU 8.2 has
 neither extension.
 
+**Landing pads.** With Zicfilp turned on by S-mode (FWFT `LANDING_PAD`),
+whether the interrupted code expected a landing pad is in `mstatus.MPELP`
+(`mstatush` on RV32) when a trap reaches the firmware. A redirection moves
+it into `sstatus.SPELP` and clears it, as the hardware does for a trap it
+delivers to S-mode itself, so the handler starts without one expected and
+`sret` brings the expectation back. SSE injection does the same, keeps the
+interrupted SPELP in the interrupted flags (bit 4), and completion undoes
+both. A domain switch keeps it with the domain. The next stage starts
+without one expected. Not run either: QEMU 8.2 has no Zicfilp.
+
 ### Debug triggers
 
 The Sdtrig CSRs are M-mode only; DBTR programs them on S-mode's behalf.
