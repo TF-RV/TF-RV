@@ -368,6 +368,15 @@ values are read once, and standard attribute writes are validated as a whole
 before any of them is applied. The extension probes as present once a
 channel exists.
 
+**What the next stage's tree needs.** The firmware adds none of it: a
+`riscv,sbi-mpxy-mbox` node with `#mbox-cells = <2>` for the operating
+system's mailbox driver, and for each user of a channel an `mboxes`
+reference to it with the channel id and the message protocol (0: RPMI).
+The channel ids are the tree's own (`riscv,sbi-mpxy-channel-id` on the
+firmware's channel nodes, which are disabled for the next stage), so the
+platform's tree names them where it describes the users; a trusted OS
+with a tree of its own names the same ids there.
+
 **RPMI client** (`include/rpmi.h`). A context is one transport instance to
 one PuC, a `riscv,rpmi-shmem-mbox` node with its queues named in `reg-names`;
 whoever uses RPMI names its context and service group in `mboxes`. Per
