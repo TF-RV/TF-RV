@@ -11,8 +11,10 @@
  * RPMI REQUEST_FORWARD service group is about when it is the SBI
  * implementation that forwards. A producer puts a message into the queue
  * of the target domain and waits for that domain to complete it, with a
- * response. The oldest message of a queue is its current one, the only
- * one that can be retrieved and completed.
+ * response. A hart of the target domain that asks for a message gets the
+ * oldest one nobody has taken yet, and that is its current message until
+ * it completes it: several harts work through a queue at once, each on a
+ * message of its own.
  *
  * The queue moves bytes and knows nothing of what they mean. Producer and
  * target run on different harts, and a hart's M-mode is not at home in
@@ -25,6 +27,7 @@
 #include <stdint.h>
 
 struct reqfwd_queue;
+struct trap_regs;
 
 /*
  * The queue of domain 'key', NULL before anybody serves it (reqfwd_serve();
@@ -47,19 +50,28 @@ int reqfwd_send(struct reqfwd_queue *q, const void *msg, size_t msg_len,
 		uint32_t timeout_us);
 
 /*
- * The target domain's side. Retrieve: up to 'max' bytes of the current
- * message from 'start' on; RPMI_ERR_NO_DATA without a message,
- * RPMI_ERR_INVALID_PARAM for a start past its end. Complete: the current
- * message, which must have been retrieved (RPMI_ERR_NO_DATA); *left is the
- * number of messages that remain.
+ * The target domain's side, on hart 'hart' (an index). Retrieve: up to
+ * 'max' bytes of the hart's current message from 'start' on; a hart without
+ * one takes the oldest message nobody has, from the start only
+ * (RPMI_ERR_INVALID_PARAM otherwise), RPMI_ERR_NO_DATA when there is none;
+ * RPMI_ERR_INVALID_PARAM for a start past the end. Complete: the hart's
+ * current message (RPMI_ERR_NO_DATA without one); *left is the number of
+ * messages that remain, taken or not.
  */
-int reqfwd_retrieve(struct reqfwd_queue *q, size_t start, void *buf, size_t max,
-		    size_t *returned, size_t *remaining);
-int reqfwd_complete(struct reqfwd_queue *q, const void *rsp, size_t rsp_len,
-		    size_t *left);
+int reqfwd_retrieve(struct reqfwd_queue *q, unsigned int hart, size_t start,
+		    void *buf, size_t max, size_t *returned, size_t *remaining);
+int reqfwd_complete(struct reqfwd_queue *q, unsigned int hart, const void *rsp,
+		    size_t rsp_len, size_t *left);
+/*
+ * Wait, in M-mode on the calling hart, until the queue has a message nobody
+ * has taken, or until an interrupt the interrupted S-mode context has
+ * enabled is pending ('regs' is that context): true in the first case. A
+ * hart that waits is kicked when a message arrives.
+ */
+bool reqfwd_wait(struct reqfwd_queue *q, const struct trap_regs *regs);
 /* How many messages wait in it. */
 size_t reqfwd_count(struct reqfwd_queue *q);
-/* The first bytes of the current message, for who announces it; 0: none. */
+/* The first bytes of the oldest message nobody has, for who announces it. */
 size_t reqfwd_peek(struct reqfwd_queue *q, void *buf, size_t max);
 
 #endif

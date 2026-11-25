@@ -18,7 +18,11 @@
  *   response. REQFWD_NEW_MESSAGE tells it of a message in an empty queue,
  *   signalled like any notification event (MSI, SSE); with
  *   "riscv,wakeup-ssip" the domain's harts get a supervisor software
- *   interrupt too, for software that just waits for one.
+ *   interrupt too, for software that just waits for one. With
+ *   "riscv,retrieve-waits" a hart that asks for a message when there is
+ *   none waits for one in the firmware instead of being told so, as
+ *   software written to block in that call expects; an interrupt it has
+ *   enabled gets through, and the call is made again after it.
  *
  *   "riscv,rpmi-mpxy-mm-domain": MANAGEMENT_MODE, hosted by another
  *   domain ("riscv,reqfwd-target"). MM_COMMUNICATE is forwarded there as
@@ -47,7 +51,8 @@
  * target that asks for a message when there is none gives the hart back
  * as well, to whoever entered it, or for a source domain to boot on it;
  * its RETRIEVE is run again when the hart returns, and then has a message.
- * Only where the hart has nowhere to go is the answer RPMI_ERR_NO_DATA. A
+ * Only where the hart has nowhere to go is the answer RPMI_ERR_NO_DATA, or
+ * the wait, with "riscv,retrieve-waits". A
  * request for a bridge's domain from a hart that cannot go there (the
  * domain is not one the hart may run, or it runs there already some calls
  * down) takes the queue.
@@ -84,6 +89,7 @@ struct fw_channel {
 	struct reqfwd_queue *queue;
 	const struct domain *owner;
 	bool wakeup_ssip;
+	bool retrieve_waits;
 	unsigned long notify_enabled;
 	unsigned long new_message; /* atomic: announced, not fetched yet */
 	/* ... of a bridge: the channels it takes requests from */
@@ -115,16 +121,26 @@ struct bridge_slot {
 };
 
 /* What a channel operation leaves for mpxy_switch_pending(), per hart. */
-enum { SWITCH_NONE, SWITCH_TO, SWITCH_BACK, SWITCH_YIELD };
+enum { SWITCH_NONE, SWITCH_TO, SWITCH_BACK, SWITCH_YIELD, SWITCH_WAIT };
 
 struct switch_request {
 	unsigned int kind;
 	struct fw_channel *ch; /* TO: the source, YIELD: the bridge */
 };
 
-/* There with the first bridge. */
+/*
+ * The requests with the first channel that waits or switches, the slots
+ * with the first bridge.
+ */
 static struct bridge_slot *slots;
 static struct switch_request *requests;
+
+static void requests_init(void)
+{
+	if (!requests)
+		requests =
+			heap_alloc_array(hart_table_size(), sizeof(*requests));
+}
 
 static struct bridge_slot *slot_of(unsigned int key)
 {
@@ -258,16 +274,19 @@ static long reqfwd_service(struct fw_channel *c, uint32_t service,
 			s->state = SLOT_RETRIEVED;
 			rc = RPMI_SUCCESS;
 		} else {
-			rc = reqfwd_retrieve(c->queue, buf[0], &buf[3], max,
-					     &returned, &remaining);
+			rc = reqfwd_retrieve(c->queue, this_hart_index(),
+					     buf[0], &buf[3], max, &returned,
+					     &remaining);
 		}
-		if (rc == RPMI_ERR_NO_DATA && c->bridge) {
+		if (rc == RPMI_ERR_NO_DATA &&
+		    (c->bridge || c->retrieve_waits)) {
 			/*
 			 * Somebody else's turn on this hart, if there is
-			 * somebody; the request stays as it is, to be made
-			 * again.
+			 * somebody, or a wait for a message; the request
+			 * stays as it is, to be made again.
 			 */
-			switch_request(SWITCH_YIELD, c);
+			switch_request(c->bridge ? SWITCH_YIELD : SWITCH_WAIT,
+				       c);
 			*resp_len = 4;
 			return SBI_SUCCESS;
 		}
@@ -302,7 +321,8 @@ static long reqfwd_service(struct fw_channel *c, uint32_t service,
 			 */
 			switch_request(SWITCH_BACK, c);
 		} else {
-			rc = reqfwd_complete(c->queue, buf, len, &left);
+			rc = reqfwd_complete(c->queue, this_hart_index(), buf,
+					     len, &left);
 		}
 		buf[0] = (uint32_t)rc;
 		buf[1] = (uint32_t)left;
@@ -528,7 +548,11 @@ bool mpxy_switch_pending(struct trap_regs *regs, long error, long value)
 			if (!domain_switch_back(regs, owner))
 				return true;
 		}
-		/* Nowhere to go: the queue is empty, and that is the answer. */
+		/* Nowhere to go: a wait for a message, or that is the answer */
+		if (r->ch->retrieve_waits) {
+			reqfwd_wait(r->ch->queue, regs);
+			return true;
+		}
 		regs->mepc += 4;
 		mpxy_shmem_access(true);
 		mem = mpxy_hart_shmem();
@@ -536,6 +560,14 @@ bool mpxy_switch_pending(struct trap_regs *regs, long error, long value)
 			mem[0] = (uint32_t)RPMI_ERR_NO_DATA;
 		mpxy_shmem_access(false);
 		return false;
+	case SWITCH_WAIT:
+		/*
+		 * The ecall once more when there is a message, or after the
+		 * interrupt that cut the wait short.
+		 */
+		regs->mepc -= 4;
+		reqfwd_wait(r->ch->queue, regs);
+		return true;
 	default:
 		return false;
 	}
@@ -630,13 +662,18 @@ static int reqfwd_probe(const void *fdt, int node)
 	if (!c)
 		return -1;
 	c->wakeup_ssip = fdt_getprop(fdt, node, "riscv,wakeup-ssip", NULL);
+	c->retrieve_waits =
+		fdt_getprop(fdt, node, "riscv,retrieve-waits", NULL);
 	c->ch.capability |= MPXY_CAP_GET_NOTIFICATIONS;
 	c->queue = reqfwd_serve(c->owner->index, reqfwd_notify, c);
 	if (!c->queue || mpxy_channel_register(&c->ch))
 		return -1;
 	pool_used++;
-	pr_info("mpxy: channel %x, requests forwarded to domain %s\n", c->ch.id,
-		c->owner->name);
+	if (c->retrieve_waits)
+		requests_init();
+	pr_info("mpxy: channel %x, requests forwarded to domain %s%s\n",
+		c->ch.id, c->owner->name,
+		c->retrieve_waits ? ", which waits" : "");
 	return 0;
 }
 
@@ -707,16 +744,16 @@ static int bridge_probe(const void *fdt, int node)
 		return -1;
 	c->bridge = true;
 	c->wakeup_ssip = fdt_getprop(fdt, node, "riscv,wakeup-ssip", NULL);
+	c->retrieve_waits =
+		fdt_getprop(fdt, node, "riscv,retrieve-waits", NULL);
 	c->ch.capability |= MPXY_CAP_GET_NOTIFICATIONS;
 	c->queue = reqfwd_serve(c->owner->index, reqfwd_notify, c);
 	if (!c->queue || mpxy_channel_register(&c->ch))
 		return -1;
 	pool_used++;
-	if (!slots) {
+	if (!slots)
 		slots = domain_hart_alloc(sizeof(*slots));
-		requests =
-			heap_alloc_array(hart_table_size(), sizeof(*requests));
-	}
+	requests_init();
 	pr_info("mpxy: channel %x, bridge to domain %s\n", c->ch.id,
 		c->owner->name);
 

@@ -448,12 +448,18 @@ bindings are the ones proposed for the same, under `riscv,` names.
 
 * `riscv,rpmi-mpxy-request-forward` is the REQUEST_FORWARD group for the
   domain that owns the channel: the requests forwarded to that domain
-  queue up (`include/reqfwd.h`), and it retrieves the oldest one,
-  `riscv,sbi-mpxy-msg-max-len` bytes of channel at a time, and completes
-  it with the response. `REQFWD_NEW_MESSAGE` announces a message in an
-  empty queue and is signalled like any notification event, by MSI or SSE,
-  from the producer's hart while it waits; `riscv,wakeup-ssip` adds a
-  supervisor software interrupt for the owner's harts.
+  queue up (`include/reqfwd.h`), and each of its harts retrieves the
+  oldest one nobody has taken, `riscv,sbi-mpxy-msg-max-len` bytes of
+  channel at a time, and completes it with the response; that message is
+  the hart's current one until then, so several harts work the queue at
+  once. `REQFWD_NEW_MESSAGE` announces a message in an empty queue and is
+  signalled like any notification event, by MSI or SSE, from the
+  producer's hart while it waits; `riscv,wakeup-ssip` adds a supervisor
+  software interrupt for the owner's harts. With `riscv,retrieve-waits` a
+  hart that asks for a message when there is none waits for one in the
+  firmware, in `wfi`, instead of being told `RPMI_ERR_NO_DATA`, which is
+  what software written to block in that call expects; an interrupt the
+  hart has enabled ends the wait, is taken, and the call is made again.
 * `riscv,rpmi-mpxy-mm-domain` is the MANAGEMENT_MODE group for one domain,
   hosted by another (`riscv,reqfwd-target`). `MM_GET_ATTRIBUTES` is
   answered from the tree: the MM shared memory is a domain memory region

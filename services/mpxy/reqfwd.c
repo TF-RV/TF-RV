@@ -6,7 +6,9 @@
 /* Queues of messages forwarded between domains, see <reqfwd.h>. */
 
 #include <core/hart.h>
+#include <core/trap.h>
 #include <atomic.h>
+#include <hartmask.h>
 #include <domain.h>
 #include <heap.h>
 #include <ipi.h>
@@ -24,6 +26,7 @@ struct reqfwd_message {
 	struct reqfwd_message *next;
 	/* atomic once it is COMPLETED or FAILED */
 	unsigned long state;
+	unsigned int by; /* RETRIEVED: the hart that has it */
 	const void *msg;
 	size_t msg_len;
 	void *rsp;
@@ -36,6 +39,8 @@ struct reqfwd_queue {
 	bool served;
 	struct reqfwd_message *head, **tail;
 	size_t count;
+	/* harts of the target domain waiting in reqfwd_wait() */
+	struct hartmask waiting;
 	/* Who serves it: a channel, or a channel and a bridge. */
 	struct {
 		void (*notify)(void *arg);
@@ -104,18 +109,22 @@ int reqfwd_send(struct reqfwd_queue *q, const void *msg, size_t msg_len,
 	};
 	uint64_t until = timer_now() + timer_usecs_to_ticks(timeout_us);
 	unsigned long state = 0;
+	unsigned int i = 0;
 	bool first = false;
 
 	spin_lock(&q->lock);
 	first = !q->count++;
 	*q->tail = &m;
 	q->tail = &m.next;
+	/* Harts that wait for one in M-mode: out of their wfi. */
+	for_each_hart_in_mask(i, &q->waiting)
+		ipi_kick(i);
 	spin_unlock(&q->lock);
 
 	/* A domain that works through its queue gets to this one by itself. */
-	for (unsigned int i = 0; first && i < ARRAY_SIZE(q->server); i++)
-		if (q->server[i].notify)
-			q->server[i].notify(q->server[i].arg);
+	for (unsigned int s = 0; first && s < ARRAY_SIZE(q->server); s++)
+		if (q->server[s].notify)
+			q->server[s].notify(q->server[s].arg);
 
 	while ((state = atomic_load_ulong(&m.state)) < COMPLETED) {
 		if (timer_available() && timer_now() > until) {
@@ -144,17 +153,32 @@ int reqfwd_send(struct reqfwd_queue *q, const void *msg, size_t msg_len,
 	return state == COMPLETED ? RPMI_SUCCESS : RPMI_ERR_BAD_RANGE;
 }
 
-int reqfwd_retrieve(struct reqfwd_queue *q, size_t start, void *buf, size_t max,
-		    size_t *returned, size_t *remaining)
+/* The message 'hart' has, else the oldest nobody has; under the lock. */
+static struct reqfwd_message *current_of(struct reqfwd_queue *q,
+					 unsigned int hart, bool take)
+{
+	struct reqfwd_message *free = NULL;
+
+	for (struct reqfwd_message *m = q->head; m; m = m->next) {
+		if (m->state == RETRIEVED && m->by == hart)
+			return m;
+		if (m->state == QUEUED && !free)
+			free = m;
+	}
+	return take ? free : NULL;
+}
+
+int reqfwd_retrieve(struct reqfwd_queue *q, unsigned int hart, size_t start,
+		    void *buf, size_t max, size_t *returned, size_t *remaining)
 {
 	struct reqfwd_message *m = NULL;
 	int rc = RPMI_SUCCESS;
 
 	spin_lock(&q->lock);
-	m = q->head;
+	m = current_of(q, hart, true);
 	if (!m) {
 		rc = RPMI_ERR_NO_DATA;
-	} else if (start >= m->msg_len) {
+	} else if (start >= m->msg_len || (m->state == QUEUED && start)) {
 		rc = RPMI_ERR_INVALID_PARAM;
 	} else {
 		*returned = MIN(m->msg_len - start, max);
@@ -162,20 +186,21 @@ int reqfwd_retrieve(struct reqfwd_queue *q, size_t start, void *buf, size_t max,
 		if (*returned)
 			memcpy(buf, (const char *)m->msg + start, *returned);
 		m->state = RETRIEVED;
+		m->by = hart;
 	}
 	spin_unlock(&q->lock);
 	return rc;
 }
 
-int reqfwd_complete(struct reqfwd_queue *q, const void *rsp, size_t rsp_len,
-		    size_t *left)
+int reqfwd_complete(struct reqfwd_queue *q, unsigned int hart, const void *rsp,
+		    size_t rsp_len, size_t *left)
 {
 	struct reqfwd_message *m = NULL;
 	int rc = RPMI_SUCCESS;
 
 	spin_lock(&q->lock);
-	m = q->head;
-	if (!m || m->state != RETRIEVED) {
+	m = current_of(q, hart, false);
+	if (!m) {
 		rc = RPMI_ERR_NO_DATA;
 	} else {
 		bool fits = rsp_len <= m->rsp_max;
@@ -209,13 +234,46 @@ size_t reqfwd_count(struct reqfwd_queue *q)
 
 size_t reqfwd_peek(struct reqfwd_queue *q, void *buf, size_t max)
 {
+	struct reqfwd_message *m = NULL;
 	size_t len = 0;
 
 	spin_lock(&q->lock);
-	if (q->head) {
-		len = MIN(q->head->msg_len, max);
-		memcpy(buf, q->head->msg, len);
+	m = current_of(q, ~U(0), true);
+	if (m) {
+		len = MIN(m->msg_len, max);
+		memcpy(buf, m->msg, len);
 	}
 	spin_unlock(&q->lock);
 	return len;
+}
+
+/* An interrupt S-mode would take on return: its handler comes first. */
+static bool smode_interrupt_pending(const struct trap_regs *regs)
+{
+	return (regs->mstatus & MSTATUS_SIE) && (csr_read(sip) & csr_read(sie));
+}
+
+bool reqfwd_wait(struct reqfwd_queue *q, const struct trap_regs *regs)
+{
+	unsigned int self = this_hart_index();
+	bool got = false;
+
+	for (;;) {
+		spin_lock(&q->lock);
+		got = current_of(q, self, true);
+		if (got || smode_interrupt_pending(regs))
+			hartmask_clear(&q->waiting, self);
+		else
+			hartmask_set(&q->waiting, self);
+		spin_unlock(&q->lock);
+		if (got || smode_interrupt_pending(regs))
+			return got;
+		/*
+		 * An M-mode wait like any other: the firmware's interrupts are
+		 * served, a stop of the domain takes the hart away for good.
+		 */
+		wfi();
+		ipi_process();
+		mpxy_indicate();
+	}
 }
