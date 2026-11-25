@@ -68,6 +68,12 @@ struct hart {
 
 	/* Hart state management. */
 	unsigned long hsm_state; /* atomic, SBI_HSM_STATE_* */
+	/*
+	 * atomic: a START_PENDING hart waiting in M-mode may go. Set once
+	 * the platform has agreed to the start, which comes after the state,
+	 * since a hart the platform powers up has to find the state there.
+	 */
+	unsigned long start_go;
 	unsigned long start_addr;
 	unsigned long start_arg;
 	/* PRV_S, or PRV_U for a domain that asks for it */

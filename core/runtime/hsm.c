@@ -49,6 +49,7 @@ static void __noreturn hsm_hart_enter(bool resume)
 		hart_runtime_init();
 	/* The domain's context on this hart is this, from here on. */
 	domain_context_started();
+	atomic_store_ulong(&h->start_go, 0);
 	atomic_store_ulong(&h->hsm_state, SBI_HSM_STATE_STARTED);
 	hart_enter_smode(h->start_addr, h->hartid, h->start_arg, h->start_mode);
 }
@@ -62,6 +63,7 @@ void __noreturn hsm_boot_hart_start(unsigned long entry, unsigned long arg,
 	h->start_arg = arg;
 	h->start_mode = mode;
 	atomic_store_ulong(&h->hsm_state, SBI_HSM_STATE_START_PENDING);
+	atomic_store_ulong(&h->start_go, 1);
 	hsm_hart_enter(false);
 }
 
@@ -74,8 +76,14 @@ static void hsm_wait_loop(void)
 	ipi_hart_init();
 	/* Fences asked of it while it still ran: their requesters wait. */
 	rfence_process();
+	/*
+	 * Not the state alone: it is set before the platform is asked, and a
+	 * wake-up of any kind in between must not have the hart run a start
+	 * the platform then refuses.
+	 */
 	while (atomic_load_ulong(&h->hsm_state) !=
-	       SBI_HSM_STATE_START_PENDING) {
+		       SBI_HSM_STATE_START_PENDING ||
+	       !atomic_load_ulong(&h->start_go)) {
 		wfi();
 		ipi_process();
 		/* A stopped hart still takes the firmware's interrupts. */
@@ -168,6 +176,7 @@ int hsm_hart_boot(unsigned int index, unsigned long entry, unsigned long arg,
 			       SBI_HSM_STATE_STOPPED);
 		return SBI_ERR_FAILED;
 	}
+	atomic_store_ulong(&h->start_go, 1);
 	ipi_kick(h->index);
 	return SBI_SUCCESS;
 }
