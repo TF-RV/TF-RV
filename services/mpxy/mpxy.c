@@ -13,9 +13,9 @@
  * response there, so that what it has checked is what it goes on to use.
  */
 
-#include <arch/hart.h>
-#include <arch/pmp.h>
-#include <arch/sse.h>
+#include <core/hart.h>
+#include <core/pmp.h>
+#include <core/sse.h>
 #include <atomic.h>
 #include <domain.h>
 #include <fdt_util.h>

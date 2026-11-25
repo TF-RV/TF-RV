@@ -3,7 +3,7 @@
 
 images-$(CONFIG_IMAGE_FIRMWARE) += firmware
 
-firmware-dirs     := arch/riscv arch/riscv/runtime lib drivers services \
+firmware-dirs     := core core/runtime lib drivers services \
 		    platform/$(CONFIG_PLATFORM_DIR) images/firmware
 firmware-ldscript := $(SRCTREE)/images/firmware/firmware.ld.S
 firmware-cppflags := -DIMAGE_FIRMWARE -DIMAGE_HEAP

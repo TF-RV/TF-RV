@@ -15,7 +15,7 @@
  * S-mode's business.
  */
 
-#include <arch/hart.h>
+#include <core/hart.h>
 #include <driver.h>
 #include <fdt_util.h>
 #include <io.h>

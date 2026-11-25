@@ -17,7 +17,7 @@
  * A service owns a contiguous EID range.
  */
 
-#include <arch/trap.h>
+#include <core/trap.h>
 #include <compiler.h>
 #include <linker_table.h>
 #include <util.h>

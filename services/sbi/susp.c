@@ -14,7 +14,7 @@
  * rely on.
  */
 
-#include <arch/hsm.h>
+#include <core/hsm.h>
 #include <suspend.h>
 #include <util.h>
 

@@ -28,7 +28,7 @@
  * operating system) gets to run.
  */
 
-#include <arch/trap.h>
+#include <core/trap.h>
 #include <hartmask.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -52,7 +52,7 @@
  * S-mode software of different domains shares nothing through the firmware:
  * what a service keeps for S-mode per hart, it keeps per domain and hart,
  * domain_keys() of them, the running one being this_domain_key(). What such
- * state has in hardware moves at the domain switch, see <arch/hart.h>.
+ * state has in hardware moves at the domain switch, see <core/hart.h>.
  *
  * How many domains and harts there are is the device tree's to say, so
  * that state comes from the heap: domain_hart_alloc() once the domains are

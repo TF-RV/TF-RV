@@ -9,7 +9,11 @@
 mainmenu "$(PROJECT_NAME) $(PROJECT_VERSION) configuration"
 
 source "platform/Kconfig"
-source "arch/Kconfig"
+menu "Architecture"
+
+source "core/Kconfig"
+
+endmenu
 
 menu "General"
 

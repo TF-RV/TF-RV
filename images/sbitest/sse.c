@@ -7,8 +7,8 @@
  * SBI SSE tests: the software injected local and global events.
  */
 
-#include <arch/csr.h>
-#include <arch/sse.h>
+#include <riscv/csr.h>
+#include <core/sse.h>
 #include <atomic.h>
 #include <io.h>
 #include <util.h>

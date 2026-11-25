@@ -11,7 +11,7 @@
  * applies, with hart ids counted from TIMER_ACLINT_MTIMER_FIRST_HART.
  */
 
-#include <arch/hart.h>
+#include <core/hart.h>
 #include <driver.h>
 #include <fdt_util.h>
 #include <io.h>

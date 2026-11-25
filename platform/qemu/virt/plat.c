@@ -21,7 +21,7 @@ void plat_early_init(const void *fdt)
 
 #if defined(IMAGE_FIRMWARE) && defined(CONFIG_IMAGE_SBITEST)
 
-#include <arch/ras.h>
+#include <core/ras.h>
 #include <libfdt.h>
 #include <sbi/sbi.h>
 #include <sbi/vendor.h>
@@ -231,7 +231,7 @@ static int rpmi_fdt_prepare(void *fdt)
 
 #if defined(IMAGE_FIRMWARE) && defined(CONFIG_QEMU_VIRT_DOMAINS)
 
-#include <arch/hart.h>
+#include <core/hart.h>
 
 /* libfdt's set_string() does not survive -Wconversion. */
 static int set_string(void *fdt, int node, const char *name, const char *val)

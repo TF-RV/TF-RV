@@ -16,7 +16,7 @@
 
 #ifdef IMAGE_FIRMWARE
 
-#include <arch/hart.h>
+#include <core/hart.h>
 #include <console.h>
 #include <serial.h>
 

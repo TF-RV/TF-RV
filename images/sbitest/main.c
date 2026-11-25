@@ -10,7 +10,7 @@
  * through a per-hart mailbox.
  */
 
-#include <arch/csr.h>
+#include <riscv/csr.h>
 #include <atomic.h>
 #include <io.h>
 #include <stdbool.h>

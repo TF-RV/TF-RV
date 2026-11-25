@@ -10,7 +10,7 @@
  * hart's context alone; claiming it takes the interrupt back.
  */
 
-#include <arch/hart.h>
+#include <core/hart.h>
 #include <driver.h>
 #include <fdt_util.h>
 #include <io.h>

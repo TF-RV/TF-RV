@@ -10,7 +10,7 @@
  * suspend_prepare() does next.
  */
 
-#include <arch/hart.h>
+#include <core/hart.h>
 #include <driver.h>
 #include <rpmi.h>
 #include <sbi/sbi.h>

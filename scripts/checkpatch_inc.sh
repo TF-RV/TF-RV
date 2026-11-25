@@ -7,7 +7,7 @@ CHECKPATCH_OPT="${CHECKPATCH_OPT:-}"
 CHECKPATCH_IGNORE=$(echo \
 		lib/libfdt lib/libutils lib/builtins \
 		lib/libc/include/stdint.h \
-		arch/riscv/include/arch/image.lds.h )
+		include/core/image.lds.h )
 _CP_EXCL=$(for p in $CHECKPATCH_IGNORE; do echo ":(exclude)$p" ; done)
 
 function _checkpatch() {

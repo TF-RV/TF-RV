@@ -10,7 +10,7 @@
  * right, and an error response is shorter than a good one anyway.
  */
 
-#include <arch/hart.h>
+#include <core/hart.h>
 #include <util.h>
 
 #include "mpxy_rpmi.h"

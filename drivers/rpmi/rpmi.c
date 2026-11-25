@@ -11,7 +11,7 @@
  * timeout, a previous firmware) and are dropped.
  */
 
-#include <arch/hart.h>
+#include <core/hart.h>
 #include <atomic.h>
 #include <fdt_util.h>
 #include <ipi.h>

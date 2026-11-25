@@ -9,8 +9,8 @@
  * the firmware's own memory.
  */
 
-#include <arch/hart.h>
-#include <arch/pmp.h>
+#include <core/hart.h>
+#include <core/pmp.h>
 #include <console.h>
 
 #include "sbi_internal.h"

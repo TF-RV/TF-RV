@@ -9,7 +9,7 @@
  * "island" (a hart of its own). Their side is in tdomain.c.
  */
 
-#include <arch/csr.h>
+#include <riscv/csr.h>
 #include <atomic.h>
 #include <io.h>
 #include <types_ext.h>

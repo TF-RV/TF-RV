@@ -3,7 +3,7 @@
  * Copyright (c) 2026, The RISC-V Trusted Firmware contributors
  */
 
-#include <arch/hart.h>
+#include <core/hart.h>
 #include <ipi.h>
 #include <reset.h>
 #include <timer.h>

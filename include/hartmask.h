@@ -7,7 +7,7 @@
 #define HARTMASK_H
 
 /*
- * Bitmap of hart indices (not ids: see <arch/hart.h>),
+ * Bitmap of hart indices (not ids: see <core/hart.h>),
  * CONFIG_PLATFORM_HART_COUNT bits.
  */
 

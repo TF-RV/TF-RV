@@ -3,9 +3,9 @@
  * Copyright (c) 2026, The RISC-V Trusted Firmware contributors
  */
 
-#include <arch/csr.h>
+#include <riscv/csr.h>
 #ifdef IMAGE_FIRMWARE
-#include <arch/hart.h>
+#include <core/hart.h>
 #include <ipi.h>
 #endif
 #include <log.h>

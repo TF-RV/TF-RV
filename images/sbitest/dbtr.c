@@ -9,7 +9,7 @@
  * directly (it is delegated) and step over.
  */
 
-#include <arch/csr.h>
+#include <riscv/csr.h>
 #include <io.h>
 #include <util.h>
 

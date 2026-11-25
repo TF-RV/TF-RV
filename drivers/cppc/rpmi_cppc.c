@@ -19,8 +19,8 @@
  * message.
  */
 
-#include <arch/hart.h>
-#include <arch/pmp.h>
+#include <core/hart.h>
+#include <core/pmp.h>
 #include <atomic.h>
 #include <cppc.h>
 #include <driver.h>

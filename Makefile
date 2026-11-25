@@ -38,7 +38,7 @@ $(error No configuration in $(O). Run 'make <name>_defconfig' (see 'make help'))
 endif
 
 include $(SRCTREE)/mk/toolchain.mk
-include $(SRCTREE)/arch/riscv/isa.mk
+include $(SRCTREE)/core/isa.mk
 include $(SRCTREE)/mk/flags.mk
 include $(SRCTREE)/platform/$(CONFIG_PLATFORM_DIR)/plat.mk
 include $(SRCTREE)/mk/image.mk

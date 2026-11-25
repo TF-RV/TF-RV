@@ -7,7 +7,7 @@
  * SBI hart state management extension (EID "HSM").
  */
 
-#include <arch/hsm.h>
+#include <core/hsm.h>
 #include <util.h>
 
 #include "sbi_internal.h"

@@ -9,7 +9,7 @@
 #include <stdint.h>
 
 /*
- * Entry points every image provides (called from arch/riscv/entry.S).
+ * Entry points every image provides (called from core/entry.S).
  * image_main runs on the boot hart with .bss cleared and a stack; the other
  * harts spin until boot_release_secondaries() and then run
  * image_secondary_main on their own stack.

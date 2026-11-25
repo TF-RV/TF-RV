@@ -7,7 +7,7 @@
  * SBI supervisor software events extension (EID "SSE").
  */
 
-#include <arch/sse.h>
+#include <core/sse.h>
 
 #include "sbi_internal.h"
 

@@ -19,8 +19,8 @@
  * when a hart first suspends, not at boot, when the PuC may not be up.
  */
 
-#include <arch/hart.h>
-#include <arch/hsm.h>
+#include <core/hart.h>
+#include <core/hsm.h>
 #include <driver.h>
 #include <log.h>
 #include <rpmi.h>

@@ -5,7 +5,7 @@
 
 /* Queues of messages forwarded between domains, see <reqfwd.h>. */
 
-#include <arch/hart.h>
+#include <core/hart.h>
 #include <atomic.h>
 #include <domain.h>
 #include <heap.h>

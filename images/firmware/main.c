@@ -11,10 +11,10 @@
  * hart parks in the HSM wait loop until the next stage starts it.
  */
 
-#include <arch/hart.h>
-#include <arch/hsm.h>
-#include <arch/isa.h>
-#include <arch/pmu.h>
+#include <core/hart.h>
+#include <core/hsm.h>
+#include <core/isa.h>
+#include <core/pmu.h>
 #include <boot.h>
 #include <domain.h>
 #include <driver.h>

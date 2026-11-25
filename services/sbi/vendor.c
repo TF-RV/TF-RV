@@ -10,7 +10,7 @@
  * that one without a platform behind it, is not there.
  */
 
-#include <arch/csr.h>
+#include <riscv/csr.h>
 #include <sbi/vendor.h>
 
 #include "sbi_internal.h"

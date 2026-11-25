@@ -7,7 +7,7 @@
  * SBI IPI extension (EID "sPI").
  */
 
-#include <arch/hart.h>
+#include <core/hart.h>
 #include <domain.h>
 #include <ipi.h>
 #include <util.h>

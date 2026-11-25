@@ -3,9 +3,9 @@
  * Copyright (c) 2026, The RISC-V Trusted Firmware contributors
  */
 
-#include <arch/hart.h>
-#include <arch/pmu.h>
-#include <arch/rfence.h>
+#include <core/hart.h>
+#include <core/pmu.h>
+#include <core/rfence.h>
 #include <atomic.h>
 #include <ipi.h>
 #include <sbi/sbi.h>

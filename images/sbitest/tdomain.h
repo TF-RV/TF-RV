@@ -6,7 +6,7 @@
 #ifndef SBITEST_TDOMAIN_H
 #define SBITEST_TDOMAIN_H
 
-#include <arch/csr.h>
+#include <riscv/csr.h>
 #include <util.h>
 
 /*

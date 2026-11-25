@@ -9,7 +9,7 @@
  * fix-up that hides the former from the next stage.
  */
 
-#include <arch/csr.h>
+#include <riscv/csr.h>
 #include <fdt_util.h>
 #include <irqchip.h>
 

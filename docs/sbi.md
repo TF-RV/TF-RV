@@ -45,7 +45,7 @@ that does the work:
 
 ```
 services/sbi/*.c          argument decoding, SBI error codes
-arch/riscv/runtime/       hart.c    per-hart state, feature probing, S-mode entry
+core/runtime/       hart.c    per-hart state, feature probing, S-mode entry
                           trap.c    trap policy: ecall, interrupts, redirection
                           hsm.c     hart state machine, wait/suspend loops
                           rfence.c  remote fence requests
@@ -93,7 +93,7 @@ descriptions and have not met their hardware.
 
 ### Harts and traps
 
-Each hart has a `struct hart` (`<arch/hart.h>`). In M-mode `tp` points to it
+Each hart has a `struct hart` (`<core/hart.h>`). In M-mode `tp` points to it
 and `mscratch` is 0; while S/U-mode runs, `mscratch` holds the pointer. The
 trap entry uses that to tell where a trap came from and switches to the
 hart's M-mode stack for traps from below, so the firmware never runs on a
@@ -118,7 +118,7 @@ are probed (`csr_probe()`) and how unprivileged accesses report faults.
 
 What a hart has, the firmware finds out by looking: a CSR is there or
 traps, a WARL bit sticks or does not. The device tree has a veto
-(`<arch/isa.h>`): where the boot hart's cpu node lists extensions
+(`<core/isa.h>`): where the boot hart's cpu node lists extensions
 (`riscv,isa-extensions`, or the `riscv,isa` string), the newer ones
 (Smepmp, Smcntrpmf, Smcdeleg/Ssccfg, Zkr) are only used when listed, which
 is how a platform keeps the firmware off something half implemented. The
@@ -268,7 +268,7 @@ local and global events, the PMU overflow event, and the double trap event.
 Only the software events can be injected by S-mode. An event nothing can
 raise is `SBI_ERR_NOT_SUPPORTED`, reserved ids `SBI_ERR_INVALID_PARAM`.
 
-**RAS events** (`arch/riscv/runtime/ras.c`). A hart's own errors come as the
+**RAS events** (`core/runtime/ras.c`). A hart's own errors come as the
 local RAS interrupts the AIA has numbers for: 35, low priority, and 43, high
 priority, which is how a hart's error records (RERI) ask for attention.
 Where a hart has their enable bits, the firmware keeps them to M-mode and

@@ -3,7 +3,7 @@
 
 images-$(CONFIG_IMAGE_SBITEST) += sbitest
 
-# S-mode: none of the M-mode arch code, only the libraries.
+# S-mode: none of the M-mode core, only the libraries.
 sbitest-dirs     := lib images/sbitest
 sbitest-ldscript := $(SRCTREE)/images/sbitest/sbitest.ld.S
 sbitest-cppflags := -DIMAGE_SBITEST

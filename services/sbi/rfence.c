@@ -7,7 +7,7 @@
  * SBI remote fence extension (EID "RFNC").
  */
 
-#include <arch/rfence.h>
+#include <core/rfence.h>
 #include <ipi.h>
 #include <util.h>
 

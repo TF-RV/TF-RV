@@ -5,4 +5,4 @@
 
 #define IMAGE_BASE	CONFIG_LOADER_LOAD_ADDR
 #define IMAGE_SIZE	CONFIG_LOADER_SIZE
-#include <arch/image.lds.h>
+#include <core/image.lds.h>

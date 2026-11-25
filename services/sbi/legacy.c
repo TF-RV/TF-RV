@@ -11,10 +11,10 @@
  */
 
 #include <domain.h>
-#include <arch/hart.h>
-#include <arch/hsm.h>
-#include <arch/rfence.h>
-#include <arch/unpriv.h>
+#include <core/hart.h>
+#include <core/hsm.h>
+#include <core/rfence.h>
+#include <core/unpriv.h>
 #include <console.h>
 #include <ipi.h>
 #include <reset.h>

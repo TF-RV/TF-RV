@@ -7,7 +7,7 @@
 
 #ifdef IMAGE_HEAP
 
-#include <arch/image.h>
+#include <core/image.h>
 #include <heap.h>
 #include <log.h>
 #include <stdint.h>

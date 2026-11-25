@@ -53,8 +53,8 @@
  * down) takes the queue.
  */
 
-#include <arch/hart.h>
-#include <arch/hsm.h>
+#include <core/hart.h>
+#include <core/hsm.h>
 #include <atomic.h>
 #include <domain.h>
 #include <driver.h>

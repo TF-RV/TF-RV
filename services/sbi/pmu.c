@@ -8,7 +8,7 @@
  * event_get_info call.
  */
 
-#include <arch/pmu.h>
+#include <core/pmu.h>
 #include <util.h>
 
 #include "sbi_internal.h"

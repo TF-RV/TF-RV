@@ -9,7 +9,7 @@
 /*
  * Tables the linker gathers from the objects: entries in a section of
  * their own, between the __<name>_table_start and __<name>_table_end
- * symbols the linker script defines, see <arch/image.lds.h>.
+ * symbols the linker script defines, see <core/image.lds.h>.
  */
 
 #define LINKER_TABLE_FOREACH(elem, name)                                     \

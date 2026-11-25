@@ -14,8 +14,8 @@
  * for an RPMI shared memory transport carved out of RAM.
  */
 
-#include <arch/hart.h>
-#include <arch/hsm.h>
+#include <core/hart.h>
+#include <core/hsm.h>
 #include <domain.h>
 #include <driver.h>
 #include <fdt_util.h>

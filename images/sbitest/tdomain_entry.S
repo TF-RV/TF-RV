@@ -9,7 +9,7 @@
  * .data, no .bss, a stack at the top of their memory.
  */
 
-#include <arch/csr.h>
+#include <riscv/csr.h>
 #include <sbi/sbi.h>
 
 #define DOM_MEM		CONFIG_QEMU_VIRT_DOMAINS_MEM

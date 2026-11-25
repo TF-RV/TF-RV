@@ -10,7 +10,7 @@
  * interrupts the node lists. Without a node the Kconfig geometry applies.
  */
 
-#include <arch/hart.h>
+#include <core/hart.h>
 #include <driver.h>
 #include <fdt_util.h>
 #include <io.h>

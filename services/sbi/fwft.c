@@ -7,7 +7,7 @@
  * SBI firmware features extension (EID "FWFT").
  */
 
-#include <arch/fwft.h>
+#include <core/fwft.h>
 #include <util.h>
 
 #include "sbi_internal.h"

@@ -5,4 +5,4 @@
 
 #define IMAGE_BASE	CONFIG_FIRMWARE_LOAD_ADDR
 #define IMAGE_SIZE	CONFIG_FIRMWARE_SIZE
-#include <arch/image.lds.h>
+#include <core/image.lds.h>

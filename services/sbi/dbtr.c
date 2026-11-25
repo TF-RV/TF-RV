@@ -7,8 +7,8 @@
  * SBI debug triggers extension (EID "DBTR").
  */
 
-#include <arch/dbtr.h>
-#include <arch/hart.h>
+#include <core/dbtr.h>
+#include <core/hart.h>
 
 #include "sbi_internal.h"
 

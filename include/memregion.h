@@ -8,7 +8,7 @@
 
 /*
  * What the firmware tells its memory protection about the address map.
- * Drivers register the registers they drive at probe time; the arch code
+ * Drivers register the registers they drive at probe time; the core
  * turns the list into PMP entries on every hart.
  *
  *   MEMREGION_MMODE_RW   M-mode only: the firmware's devices (CLINT, the

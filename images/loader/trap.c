@@ -5,7 +5,7 @@
 
 /* The loader never leaves M-mode and takes no interrupts: any trap is fatal. */
 
-#include <arch/trap.h>
+#include <core/trap.h>
 
 void trap_handler(struct trap_regs *regs)
 {

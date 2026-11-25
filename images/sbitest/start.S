@@ -15,7 +15,7 @@
  *   _resume_start     non-retentive sbi_hart_suspend() resume address
  */
 
-#include <arch/csr.h>
+#include <riscv/csr.h>
 
 /* 16 caller-saved registers. */
 #define FRAME_SIZE	(16 * REGBYTES)

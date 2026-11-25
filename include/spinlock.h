@@ -12,7 +12,7 @@
  * its holder.
  */
 
-#include <arch/csr.h>
+#include <riscv/csr.h>
 #include <atomic.h>
 #include <util.h>
 

@@ -17,14 +17,14 @@ mk/image.mk           multi-image rules: compile, preprocess linker script, link
 mk/verbose.mk         V=1 handling
 scripts/kconfig.py    kconfiglib front-end (defconfig, menuconfig, sync, ...)
 scripts/boot-test.sh  boots a build on the platform simulator and greps the log
-arch/riscv/           entry, trap entry, CSR/ISA headers, isa.mk (-march/-mabi from Kconfig)
-arch/riscv/runtime/   what hosting S-mode takes (harts, trap policy, PMP, HSM); firmware only
+core/                 entry, trap entry, isa.mk (-march/-mabi from Kconfig)
+core/runtime/         what hosting S-mode takes (harts, trap policy, PMP, HSM); firmware only
 platform/<v>/<b>/     Kconfig.plat + Kconfig + plat.mk + sub.mk + sources
 images/<name>/        Kconfig + image.mk + <name>.ld.S + sources
 lib/<name>/           Kconfig + sub.mk + sources (libc, builtins, utils)
 drivers/<class>/      Kconfig + sub.mk + sources
 services/<name>/      Kconfig + sub.mk + sources (core dispatcher, sbi, ...)
-include/              tree-wide headers
+include/              tree-wide headers; riscv/ the CSRs, core/ what core/ offers, sbi/ the SBI
 configs/              *_defconfig files
 ```
 
@@ -131,7 +131,7 @@ images is compiled twice, once per image, with that image's flags.
 
 ```
 images-$(CONFIG_IMAGE_FIRMWARE) += firmware
-firmware-dirs     := arch/riscv arch/riscv/runtime lib drivers services \
+firmware-dirs     := core core/runtime lib drivers services \
                     platform/$(CONFIG_PLATFORM_DIR) images/firmware
 firmware-ldscript := $(SRCTREE)/images/firmware/firmware.ld.S
 firmware-cppflags := -DIMAGE_FIRMWARE      # also -cflags, -asflags, -ldflags
@@ -140,10 +140,10 @@ firmware-cppflags := -DIMAGE_FIRMWARE      # also -cflags, -asflags, -ldflags
 An image lists exactly the directories it links: the loader takes
 `drivers/core drivers/serial` rather than all of `drivers/`, and the S-mode
 test payload (`images/sbitest`) only `lib` and itself, with its own entry
-code instead of `arch/riscv`.
+code instead of `core`.
 
 The linker script is preprocessed (`-x assembler-with-cpp -D__LINKER__`), so
-it uses `CONFIG_*`. `arch/riscv/include/arch/image.lds.h` holds the common
+it uses `CONFIG_*`. `include/core/image.lds.h` holds the common
 layout (text, rodata with the `.service_table` / `.driver_table` linker sets,
 data, bss, per-hart stacks); an image only defines `IMAGE_BASE` and
 `IMAGE_SIZE`. `--orphan-handling=warn` and `--gc-sections` are on; the script

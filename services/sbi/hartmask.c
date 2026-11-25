@@ -3,8 +3,8 @@
  * Copyright (c) 2026, The RISC-V Trusted Firmware contributors
  */
 
-#include <arch/hart.h>
-#include <arch/hsm.h>
+#include <core/hart.h>
+#include <core/hsm.h>
 #include <domain.h>
 #include <util.h>
 

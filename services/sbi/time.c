@@ -7,7 +7,7 @@
  * SBI timer extension (EID "TIME").
  */
 
-#include <arch/hart.h>
+#include <core/hart.h>
 #include <timer.h>
 #include <util.h>
 

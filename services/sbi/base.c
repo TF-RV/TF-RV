@@ -7,7 +7,7 @@
  * SBI base extension (EID 0x10), mandatory for every SBI implementation.
  */
 
-#include <arch/csr.h>
+#include <riscv/csr.h>
 #include <sbi/sbi.h>
 #include <service.h>
 
