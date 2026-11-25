@@ -106,8 +106,10 @@ static struct fw_channel pool[CONFIG_MPXY_RPMI_FW_MAX_CHANNELS];
 static unsigned int pool_used;
 
 /*
- * A message that travels with the hart, per source domain and hart. The
- * largest a source forwards is MM_COMMUNICATE, and its answer two words.
+ * A message that travels with the hart, per source domain and hart: any
+ * request a source channel forwards, with the RPMI header in front, and
+ * the answer it is completed with, which is what the source gets as its
+ * response, as far as its channel has room.
  */
 enum { SLOT_FREE, SLOT_SENT, SLOT_RETRIEVED, SLOT_COMPLETED, SLOT_FAILED };
 
@@ -115,9 +117,11 @@ struct bridge_slot {
 	unsigned int state;
 	int error; /* SLOT_FAILED: why */
 	const struct fw_channel *to;
-	uint32_t out_size; /* MM_COMMUNICATE: the output area's */
-	size_t msg_len, rsp_len;
-	uint32_t msg[2 + 4], rsp[2];
+	bool mm; /* MM_COMMUNICATE: two words back, the second bounded */
+	uint32_t out_size; /* ... by the output area's size */
+	size_t msg_len, rsp_len, rsp_max;
+	uint32_t msg[(RPMI_MSG_HDR_SIZE + CONFIG_MPXY_MSG_MAX_LEN) / 4];
+	uint32_t rsp[CONFIG_MPXY_MSG_MAX_LEN / 4];
 };
 
 /* What a channel operation leaves for mpxy_switch_pending(), per hart. */
@@ -306,7 +310,7 @@ static long reqfwd_service(struct fw_channel *c, uint32_t service,
 			return status_only(buf, resp_len,
 					   RPMI_ERR_INVALID_PARAM);
 		if (s && s->state == SLOT_RETRIEVED) {
-			bool fits = len <= sizeof(s->rsp);
+			bool fits = len <= sizeof(s->rsp) && len <= s->rsp_max;
 
 			if (fits)
 				memcpy(s->rsp, buf, len);
@@ -354,6 +358,70 @@ static long fw_get_events(struct mpxy_channel *ch, void *buf, unsigned long max,
 }
 
 /*
+ * ---- forwarding a request -------------------------------------------------
+ */
+
+/*
+ * Forward 'msg' ('len' bytes, header first) to the domain behind channel
+ * 'c', and answer with what it is completed with, 'rsp_max' bytes at most:
+ * on this very hart, when the channel is a bridge's source and the hart
+ * can go there, in which case the answer is mpxy_context_resumed()'s to
+ * give later and this returns SBI_SUCCESS with nothing in 'buf'; else
+ * through the queue, waiting here. Returns an RPMI status: 0 and the
+ * answer in 'buf' (*resp_len bytes), or a negative error. 'mm' and
+ * 'out_size' are MM_COMMUNICATE's check on the answer.
+ */
+static int fw_forward(struct fw_channel *c, const void *msg, size_t len,
+		      bool mm, uint32_t out_size, uint32_t *buf,
+		      unsigned long rsp_max, unsigned long *resp_len)
+{
+	struct reqfwd_queue *queue = NULL;
+	size_t rsp_len = 0;
+	int rc = 0;
+
+	rsp_max = MIN(rsp_max, (unsigned long)CONFIG_MPXY_MSG_MAX_LEN);
+	/* With this very hart, where that gets the request there... */
+	if (c->bridge_target && len <= sizeof(slots->msg) &&
+	    domain_enterable(domain_by_index(c->target))) {
+		struct bridge_slot *s = slot_of(this_domain_key());
+
+		*s = (struct bridge_slot){
+			.state = SLOT_SENT,
+			.to = c->bridge_target,
+			.mm = mm,
+			.out_size = out_size,
+			.msg_len = len,
+			.rsp_max = rsp_max,
+		};
+		memcpy(s->msg, msg, len);
+		switch_request(SWITCH_TO, c);
+		*resp_len = 0;
+		return RPMI_SUCCESS;
+	}
+	/*
+	 * ... or else the domain that hosts it has to be there to take
+	 * requests.
+	 */
+	queue = reqfwd_queue_of(c->target);
+	if (!queue)
+		return RPMI_ERR_NOT_SUPPORTED;
+	rc = reqfwd_send(queue, msg, len, buf, rsp_max, &rsp_len,
+			 c->ch.completion_timeout_us);
+	if (rc)
+		return rc;
+	/*
+	 * MM: the caller reads as many bytes of the output area as it is
+	 * told were written; more than the area has is not an answer to pass
+	 * on. Anything else: the answer is what the target said, status
+	 * first, and an empty one is no answer.
+	 */
+	if (mm ? rsp_len != 8 || buf[1] > out_size : rsp_len < 4)
+		return RPMI_ERR_IO;
+	*resp_len = rsp_len;
+	return RPMI_SUCCESS;
+}
+
+/*
  * ---- MANAGEMENT_MODE, hosted by a domain ----------------------------------
  */
 
@@ -370,9 +438,8 @@ static long mm_service(struct fw_channel *c, uint32_t service, uint32_t *buf,
 		struct rpmi_hdr hdr;
 		uint32_t data[4];
 	} fwd;
-	uint32_t rsp[2] = { 0 }, out_size = 0;
-	struct reqfwd_queue *queue = NULL;
-	size_t rsp_len = 0;
+	uint32_t out_size = 0;
+	unsigned long got = 0;
 	int rc = 0;
 
 	switch (service) {
@@ -414,44 +481,9 @@ static long mm_service(struct fw_channel *c, uint32_t service, uint32_t *buf,
 	memcpy(fwd.data, buf, sizeof(fwd.data));
 	out_size = buf[3];
 
-	/* With this very hart, where that gets the request there... */
-	if (c->bridge_target && domain_enterable(domain_by_index(c->target))) {
-		struct bridge_slot *s = slot_of(this_domain_key());
-
-		*s = (struct bridge_slot){
-			.state = SLOT_SENT,
-			.to = c->bridge_target,
-			.out_size = out_size,
-			.msg_len = sizeof(fwd),
-		};
-		memcpy(s->msg, &fwd, sizeof(fwd));
-		/* The answer is mpxy_context_resumed()'s to give. */
-		switch_request(SWITCH_TO, c);
-		*resp_len = 8;
-		return SBI_SUCCESS;
-	}
-	/*
-	 * ... or else the domain that hosts it has to be there to take
-	 * requests.
-	 */
-	queue = reqfwd_queue_of(c->target);
-	if (!queue) {
-		rc = RPMI_ERR_NOT_SUPPORTED;
-		goto out;
-	}
-
-	rc = reqfwd_send(queue, &fwd, sizeof(fwd), rsp, sizeof(rsp), &rsp_len,
-			 c->ch.completion_timeout_us);
-	/*
-	 * The caller reads as many bytes of the output area as it is told
-	 * were written: more than the area has is not an answer to pass on.
-	 */
-	if (!rc && (rsp_len != sizeof(rsp) || rsp[1] > out_size))
-		rc = RPMI_ERR_IO;
+	rc = fw_forward(c, &fwd, sizeof(fwd), true, out_size, buf, 8, &got);
 	if (!rc) {
-		buf[0] = rsp[0];
-		buf[1] = rsp[1];
-		*resp_len = 8;
+		*resp_len = got;
 		return SBI_SUCCESS;
 	}
 out:
@@ -465,11 +497,13 @@ out:
  * ---- messages that travel with the hart -----------------------------------
  */
 
-/* The answer to the MM_COMMUNICATE the context sent before the hart left it. */
+/* The answer to the request the context sent before the hart left it. */
 void mpxy_context_resumed(struct trap_regs *regs)
 {
 	struct bridge_slot *s = NULL;
-	uint32_t *mem = NULL, status = 0, written = 0;
+	uint32_t *mem = NULL;
+	size_t len = 0;
+	int status = RPMI_SUCCESS;
 
 	if (!slots)
 		return;
@@ -478,27 +512,30 @@ void mpxy_context_resumed(struct trap_regs *regs)
 		return;
 
 	if (s->state == SLOT_FAILED)
-		status = (uint32_t)s->error;
-	else if (s->state != SLOT_COMPLETED || s->rsp_len != sizeof(s->rsp) ||
-		 s->rsp[1] > s->out_size)
+		status = s->error;
+	else if (s->state != SLOT_COMPLETED || s->rsp_len < 4 ||
+		 (s->mm && (s->rsp_len != 8 || s->rsp[1] > s->out_size)))
 		/*
 		 * The hart is back without an answer, or with one not to pass
 		 * on.
 		 */
-		status = (uint32_t)RPMI_ERR_IO;
+		status = RPMI_ERR_IO;
 	else
-		status = s->rsp[0], written = s->rsp[1];
+		len = s->rsp_len;
 	s->state = SLOT_FREE;
 
 	mpxy_shmem_access(true);
 	mem = mpxy_hart_shmem();
-	if (mem) {
-		mem[0] = status;
-		mem[1] = written;
+	if (mem && len) {
+		memcpy(mem, s->rsp, len);
+	} else if (mem) {
+		mem[0] = (uint32_t)status;
+		mem[1] = 0;
+		len = s->mm ? 8 : 4;
 	}
 	mpxy_shmem_access(false);
 	regs->a0 = SBI_SUCCESS;
-	regs->a1 = 8;
+	regs->a1 = len;
 }
 
 bool mpxy_switch_pending(struct trap_regs *regs, long error, long value)
