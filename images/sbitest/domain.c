@@ -457,6 +457,10 @@ static void test_bridge(void)
 #define TEE_PROBE_MEMORY_PARCEL_MEMORY 7
 #define TEE_PARCEL_CREATE 0x0d
 #define TEE_PARCEL_RECLAIM 0x12
+#define TEE_SIGNAL_BUS_SETUP 0x09
+#define TEE_SIGNAL_BUS_TEARDOWN 0x0a
+#define TEE_SIGNAL_RAISE 0x0b
+#define TEE_SIGNAL_RETRIEVE 0x0c
 #define TEE_CALL 0x17
 #define TEE_ACCESS_RW (BIT(29) | BIT(30))
 #define TEE_MEM_PARCELS 5
@@ -709,12 +713,133 @@ static void test_parcels(void)
 	      "no parcel left: %u bytes", mm_page[2]);
 	sbi_call3(SBI_EXT_MPXY, MPXY_SET_SHMEM, ~UL(0), ~UL(0), 0);
 }
+
+/*
+ * The signal bus: set up with the TEE's consent across the bridge, raised
+ * both ways, torn down.
+ */
+static void test_signals(void)
+{
+	uint32_t self = 0, tee = 0, n = 0;
+	unsigned long verdict = 0;
+	struct sbiret ret = {};
+
+	printf("  signals\n");
+	CHECK_RET(sbi_call3(SBI_EXT_MPXY, MPXY_SET_SHMEM,
+			    (unsigned long)mm_page, 0, 0),
+		  SBI_SUCCESS);
+	CHECK(tee_call(TEE_PROBE_SELF, 0, NULL) == 0, "probe self");
+	self = mm_page[1];
+	mm_page[0] = 0;
+	CHECK(tee_call(TEE_PROBE_SYSTEM, 4, NULL) == 0, "probe system");
+	for (n = 0; n < mm_page[2] && n < 8; n++)
+		if (mm_page[4 + 2 * n] & BIT(31))
+			tee = mm_page[3 + 2 * n];
+	mm_page[0] = 3; /* SIGNAL_BUS */
+	CHECK(tee_call(TEE_PROBE_FEATURES, 4, NULL) == 0 &&
+	      (mm_page[1] & 3) == 1 && ((mm_page[1] >> 2) & 0x3ff) >= 4,
+	      "signals: %x", mm_page[1]);
+
+	/* Nothing before a bus: raising, retrieving, tearing down. */
+	mm_page[0] = tee;
+	mm_page[1] = 1;
+	mm_page[2] = 0;
+	CHECK(tee_call(TEE_SIGNAL_RAISE, 12, NULL) == -3,
+	      "raising with no bus");
+	CHECK(tee_call(TEE_SIGNAL_RETRIEVE, 0, NULL) == -14, "nothing pending");
+	mm_page[0] = self;
+	mm_page[1] = tee;
+	CHECK(tee_call(TEE_SIGNAL_BUS_TEARDOWN, 8, NULL) == -6,
+	      "tearing down no bus");
+	mm_page[0] = self;
+	mm_page[1] = tee;
+	mm_page[2] = 100;
+	mm_page[3] = 2;
+	CHECK(tee_call(TEE_SIGNAL_BUS_SETUP, 16, NULL) == -11,
+	      "a bus too wide");
+
+	/*
+	 * Width 4: the TEE raises 0 and 1, this side 2 and 3. The TEE agrees
+	 * across the bridge, one request, and is back at its commands after.
+	 */
+	ret = enter(TCMD(TCMD_BRIDGE_SERVE, 1));
+	CHECK(!ret.error && ret.value == 0, "serving the bridge: %ld %lx",
+	      ret.error, ret.value);
+	mm_page[0] = self;
+	mm_page[1] = tee;
+	mm_page[2] = 4;
+	mm_page[3] = 2;
+	CHECK(tee_call(TEE_SIGNAL_BUS_SETUP, 16, NULL) == 0,
+	      "setting up a bus");
+	ret = enter(TCMD(TCMD_ECHO, 0));
+	verdict = (unsigned long)ret.value;
+	CHECK(!ret.error && (verdict & 0xff) == 1 && !(verdict & MM_BAD),
+	      "the TEE's verdict on the setup: %lx", verdict);
+	mm_page[0] = self;
+	mm_page[1] = tee;
+	mm_page[2] = 4;
+	mm_page[3] = 2;
+	CHECK(tee_call(TEE_SIGNAL_BUS_SETUP, 16, NULL) == -6,
+	      "setting it up twice");
+
+	/* Each side raises in its range, and only there. */
+	mm_page[0] = tee;
+	mm_page[1] = 1;
+	mm_page[2] = 1;
+	CHECK(tee_call(TEE_SIGNAL_RAISE, 12, NULL) == -3,
+	      "raising the TEE's signal");
+	mm_page[0] = tee;
+	mm_page[1] = 2;
+	mm_page[2] = 3;
+	mm_page[3] = 2;
+	CHECK(tee_call(TEE_SIGNAL_RAISE, 16, NULL) == 0, "raising 3 and 2");
+	ret = enter(TCMD(TCMD_SIGNAL_RETRIEVE, 0));
+	CHECK(!ret.error && ret.value == (2 | 2 << 8 | (long)self << 16),
+	      "the TEE retrieves: %lx", ret.value);
+	ret = enter(TCMD(TCMD_SIGNAL_RETRIEVE, 0));
+	CHECK(!ret.error && ret.value == -14, "the TEE retrieves again: %ld",
+	      ret.value);
+	ret = enter(TCMD(TCMD_SIGNAL_RAISE, self | 2 << 8));
+	CHECK(!ret.error && ret.value == -3,
+	      "the TEE raising this side's: %ld", ret.value);
+	ret = enter(TCMD(TCMD_SIGNAL_RAISE, self | 1 << 8));
+	CHECK(!ret.error && ret.value == 0, "the TEE raising 1: %ld",
+	      ret.value);
+	CHECK(tee_call(TEE_SIGNAL_RETRIEVE, 0, NULL) == 0 && !mm_page[1] &&
+	      mm_page[2] == tee && mm_page[3] == 1 && mm_page[4] == 1,
+	      "retrieving: %x %u %u %u", mm_page[1], mm_page[2], mm_page[3],
+	      mm_page[4]);
+	CHECK(tee_call(TEE_SIGNAL_RETRIEVE, 0, NULL) == -14, "retrieved once");
+
+	/* Down, with the TEE's consent; nothing goes on it after. */
+	ret = enter(TCMD(TCMD_BRIDGE_SERVE, 1));
+	CHECK(!ret.error && ret.value == 0, "serving the bridge: %ld %lx",
+	      ret.error, ret.value);
+	mm_page[0] = self;
+	mm_page[1] = tee;
+	CHECK(tee_call(TEE_SIGNAL_BUS_TEARDOWN, 8, NULL) == 0, "tearing down");
+	ret = enter(TCMD(TCMD_ECHO, 0));
+	verdict = (unsigned long)ret.value;
+	CHECK(!ret.error && (verdict & 0xff) == 1 && !(verdict & MM_BAD),
+	      "the TEE's verdict on the teardown: %lx", verdict);
+	mm_page[0] = tee;
+	mm_page[1] = 1;
+	mm_page[2] = 3;
+	CHECK(tee_call(TEE_SIGNAL_RAISE, 12, NULL) == -3, "raising after");
+	CHECK(enter(TCMD(TCMD_ECHO, 5)).value == 16,
+	      "the trusted domain after the signals");
+	sbi_call3(SBI_EXT_MPXY, MPXY_SET_SHMEM, ~UL(0), ~UL(0), 0);
+}
 #else
 static void test_tee(void)
 {
 }
 
 static void test_parcels(void)
+{
+}
+
+static void test_signals(void)
 {
 }
 #endif
@@ -810,6 +935,7 @@ void test_domains(unsigned long boot, unsigned long other)
 		test_bridge();
 		test_tee();
 		test_parcels();
+		test_signals();
 	}
 	if (count == 4)
 		test_island(boot);

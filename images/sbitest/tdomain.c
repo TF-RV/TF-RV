@@ -251,6 +251,10 @@ void services_clean(unsigned long *mem)
 #define REQFWD_COMPLETE 3
 #define TEE_PROBE_SELF 4
 #define TEE_PROBE_MEMORY_PARCEL 6
+#define TEE_SIGNAL_BUS_SETUP 0x09
+#define TEE_SIGNAL_BUS_TEARDOWN 0x0a
+#define TEE_SIGNAL_RAISE 0x0b
+#define TEE_SIGNAL_RETRIEVE 0x0c
 #define TEE_PARCEL_ACCEPT 0x0f
 #define TEE_PARCEL_ACCEPT_MEMORY 0x10
 #define TEE_PARCEL_RELEASE 0x11
@@ -541,6 +545,43 @@ static unsigned long parcel_accept(unsigned long hartid, uint32_t id,
 	return rc ? (unsigned long)rc : value;
 }
 
+/* Raise 'signal' to 'target' on the TEE's own channel: the status. */
+static unsigned long signal_raise(unsigned long hartid, uint32_t target,
+				  uint32_t signal)
+{
+	uint32_t *page = (uint32_t *)(DOM_TMEM + 0x40000 + 0x1000 * hartid);
+	long rc = 0;
+
+	if (sbi_call3(SBI_EXT_MPXY, MPXY_SET_SHMEM, (unsigned long)page, 0, 0)
+	    .error)
+		return (unsigned long)-100;
+	page[0] = target;
+	page[1] = 1;
+	page[2] = signal;
+	rc = reqfwd_call(DOM_CHANNEL_TEE_TRUSTED, page, TEE_SIGNAL_RAISE, 12);
+	sbi_call3(SBI_EXT_MPXY, MPXY_SET_SHMEM, ~UL(0), ~UL(0), 0);
+	return (unsigned long)rc;
+}
+
+/* What is pending for the TEE: the first signal, how many, from whom. */
+static unsigned long signal_retrieve(unsigned long hartid)
+{
+	uint32_t *page = (uint32_t *)(DOM_TMEM + 0x40000 + 0x1000 * hartid);
+	unsigned long value = 0;
+	long rc = 0;
+
+	if (sbi_call3(SBI_EXT_MPXY, MPXY_SET_SHMEM, (unsigned long)page, 0, 0)
+	    .error)
+		return (unsigned long)-100;
+	rc = reqfwd_call(DOM_CHANNEL_TEE_TRUSTED, page, TEE_SIGNAL_RETRIEVE,
+			 0);
+	if (!rc)
+		value = page[4] | (page[3] & 0xff) << 8 |
+			(page[2] & 0xff) << 16 | (page[1] >> 16) << 24;
+	sbi_call3(SBI_EXT_MPXY, MPXY_SET_SHMEM, ~UL(0), ~UL(0), 0);
+	return rc ? (unsigned long)rc : value;
+}
+
 /* Release parcel 'id': what reading its page does afterwards. */
 static unsigned long parcel_release(unsigned long hartid, uint32_t id,
 				    bool zero)
@@ -609,6 +650,16 @@ static unsigned long bridge_serve(unsigned long hartid, unsigned long count)
 			if (((msg[0] >> 16) & 0xff) == TEE_CALL) {
 				tee_call_serve(DOM_CHANNEL_BRIDGE, page, msg,
 					       got, self, &flags);
+				break;
+			}
+			/* A signal bus to or from this one: yes to both. */
+			if (((msg[0] >> 16) & 0xff) == TEE_SIGNAL_BUS_SETUP ||
+			    ((msg[0] >> 16) & 0xff) ==
+				    TEE_SIGNAL_BUS_TEARDOWN) {
+				page[0] = msg[3] == self ? 0 : (uint32_t)-4;
+				if (reqfwd_call(DOM_CHANNEL_BRIDGE, page,
+						REQFWD_COMPLETE, 4))
+					flags |= MM_BAD;
 				break;
 			}
 			fallthrough;
@@ -683,6 +734,13 @@ static void __noreturn trusted_serve(unsigned long hartid, unsigned long value)
 			break;
 		case TCMD_PEEK:
 			value = (unsigned long)trusted_probe(param << 12, 0);
+			break;
+		case TCMD_SIGNAL_RAISE:
+			value = signal_raise(hartid, param & 0xff,
+					     (uint32_t)(param >> 8));
+			break;
+		case TCMD_SIGNAL_RETRIEVE:
+			value = signal_retrieve(hartid);
 			break;
 		case TCMD_WAIT:
 			WRITE_ONCE(DOM_SHARED->waiting, hartid + 1);

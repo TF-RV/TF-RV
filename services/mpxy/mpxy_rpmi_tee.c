@@ -104,6 +104,8 @@ static unsigned int page_of(unsigned int total, unsigned int start,
 	return n;
 }
 
+static void buses_of_domain_down(uint32_t id);
+
 /*
  * ---- memory parcels -------------------------------------------------------
  *
@@ -717,6 +719,7 @@ void mpxy_domain_stopped(unsigned int index)
 {
 	uint32_t id = index + 1;
 
+	buses_of_domain_down(id);
 	for (unsigned int i = 0; i < ARRAY_SIZE(parcels); i++) {
 		struct tee_parcel *p = &parcels[i];
 		bool mine = false;
@@ -743,6 +746,334 @@ void mpxy_domain_stopped(unsigned int index)
 }
 
 /*
+ * ---- the signal bus -------------------------------------------------------
+ *
+ * Two endpoints can have a bus of signals between them, set up by one of
+ * them (the sender) with the other's consent: the target is asked, as a
+ * forwarded request, and only its yes makes the bus. The first
+ * SENDER_SIGNALS of its BUS_WIDTH are the target's to raise and the
+ * sender's to retrieve, the rest the other way round. A raised signal is
+ * pending until retrieved; the side it is for hears of it the way it
+ * hears of its TEE channel's notification events, by the MSI it set up
+ * through the channel's attributes or by the channel's SSE event, which
+ * is where this firmware departs from the group's "system MSI index":
+ * TEE_PROBE_FEATURES says System MSI, and names no index.
+ */
+
+#define MAX_BUSES CONFIG_MPXY_RPMI_TEE_MAX_BUSES
+#define BUS_WIDTH_MAX 64
+#define SIGNAL_MORE_AVAILABLE BIT(31)
+
+struct tee_bus {
+	bool used, tearing_down;
+	uint32_t sender, target, width, sender_signals;
+	/* raised, not retrieved yet: a bit per signal, for each side */
+	uint64_t for_sender, for_target;
+};
+
+static struct tee_bus buses[CONFIG_MPXY_RPMI_TEE_MAX_BUSES];
+static unsigned long buses_lock = SPINLOCK_UNLOCK;
+
+static struct tee_bus *bus_between(uint32_t a, uint32_t b)
+{
+	for (unsigned int i = 0; i < ARRAY_SIZE(buses); i++) {
+		struct tee_bus *bus = &buses[i];
+
+		if (bus->used && ((bus->sender == a && bus->target == b) ||
+				  (bus->sender == b && bus->target == a)))
+			return bus;
+	}
+	return NULL;
+}
+
+/*
+ * A setup or teardown is the target's to agree to: the request goes to it
+ * as it came, and its status comes back; anything but SUCCESS or DENIED
+ * from the target is a malfunction, IO here.
+ */
+static int bus_ask_target(struct fw_channel *c, const struct tee_endpoint *to,
+			  uint8_t service, const uint32_t *req,
+			  unsigned long len, uint32_t *buf, bool *deferred)
+{
+	struct {
+		struct rpmi_hdr hdr;
+		uint32_t data[4];
+	} fwd;
+	unsigned long got = 0;
+	int rc = 0;
+
+	fwd.hdr = (struct rpmi_hdr){
+		.group = RPMI_GROUP_TEE,
+		.service = service,
+		.flags = RPMI_MSG_NORMAL_REQUEST,
+		.datalen = (uint16_t)len,
+		.token = fw_token(c),
+	};
+	memcpy(fwd.data, req, len);
+	rc = fw_forward(c, to->c->owner->index, &fwd, RPMI_MSG_HDR_SIZE + len,
+			false, 0, buf, 4, &got);
+	*deferred = !rc && !got;
+	if (rc || *deferred)
+		return rc;
+	rc = (int32_t)buf[0];
+	return rc == RPMI_SUCCESS || rc == RPMI_ERR_DENIED ? rc : RPMI_ERR_IO;
+}
+
+/* Whose side of bus 'bus' endpoint 'id' is, and the signals it may raise. */
+static void bus_range(const struct tee_bus *bus, uint32_t id, uint32_t *first,
+		      uint32_t *count, uint64_t **pending_for_other)
+{
+	if (id == bus->sender) {
+		*first = bus->sender_signals;
+		*count = bus->width - bus->sender_signals;
+		*pending_for_other = (uint64_t *)&bus->for_target;
+	} else {
+		*first = 0;
+		*count = bus->sender_signals;
+		*pending_for_other = (uint64_t *)&bus->for_sender;
+	}
+}
+
+/* Signals pending for the sender or the target of 'bus'. */
+static uint64_t *bus_pending_for(struct tee_bus *bus, uint32_t id)
+{
+	return id == bus->sender ? &bus->for_sender : &bus->for_target;
+}
+
+/*
+ * (SENDER_ID, TARGET_ID, BUS_WIDTH, SENDER_SIGNALS) -> (STATUS): the
+ * target's answer where the framework has none of its own.
+ */
+static long signal_bus_setup(struct fw_channel *c,
+			     const struct tee_endpoint *self, uint32_t *buf,
+			     unsigned long len, unsigned long *resp_len)
+{
+	const struct tee_endpoint *target = NULL;
+	struct tee_bus *bus = NULL;
+	uint32_t req[4];
+	bool deferred = false;
+	int rc = 0;
+
+	if (len != 16)
+		return fw_status_only(buf, resp_len, RPMI_ERR_INVALID_PARAM);
+	target = endpoint_by_id(buf[1]);
+	/* Between an REE and a TEE, the REE sets the bus up. */
+	if (buf[0] != endpoint_id(self) || !target || target == self ||
+	    (self->tee && !target->tee))
+		return fw_status_only(buf, resp_len, RPMI_ERR_INVALID_PARAM);
+	if (!buf[2] || buf[2] > BUS_WIDTH_MAX || buf[3] > buf[2])
+		return fw_status_only(buf, resp_len, RPMI_ERR_BAD_RANGE);
+	spin_lock(&buses_lock);
+	if (bus_between(buf[0], buf[1]))
+		rc = RPMI_ERR_ALREADY;
+	spin_unlock(&buses_lock);
+	if (rc)
+		return fw_status_only(buf, resp_len, rc);
+	memcpy(req, buf, sizeof(req));
+	rc = bus_ask_target(c, target, RPMI_TEE_SIGNAL_BUS_SETUP, req, 16, buf,
+			    &deferred);
+	if (deferred) {
+		/*
+		 * The hart went to the target with the question and comes
+		 * back with the answer; the bus is made when it does
+		 * (tee_bus_answered()).
+		 */
+		*resp_len = 0;
+		return SBI_SUCCESS;
+	}
+	if (rc)
+		return fw_status_only(buf, resp_len, rc);
+	spin_lock(&buses_lock);
+	for (unsigned int i = 0; i < ARRAY_SIZE(buses) && !bus; i++)
+		if (!buses[i].used)
+			bus = &buses[i];
+	if (bus)
+		*bus = (struct tee_bus){ .used = true,
+					 .sender = req[0],
+					 .target = req[1],
+					 .width = req[2],
+					 .sender_signals = req[3] };
+	spin_unlock(&buses_lock);
+	return fw_status_only(buf, resp_len,
+			      bus ? RPMI_SUCCESS : RPMI_ERR_FAILED);
+}
+
+/* (SENDER_ID, TARGET_ID) -> (STATUS) */
+static long signal_bus_teardown(struct fw_channel *c,
+				const struct tee_endpoint *self, uint32_t *buf,
+				unsigned long len, unsigned long *resp_len)
+{
+	const struct tee_endpoint *target = NULL;
+	struct tee_bus *bus = NULL;
+	uint32_t req[2];
+	bool deferred = false;
+	int rc = 0;
+
+	if (len != 8)
+		return fw_status_only(buf, resp_len, RPMI_ERR_INVALID_PARAM);
+	target = endpoint_by_id(buf[1]);
+	if (buf[0] != endpoint_id(self) || !target || target == self ||
+	    (self->tee && !target->tee))
+		return fw_status_only(buf, resp_len, RPMI_ERR_INVALID_PARAM);
+	spin_lock(&buses_lock);
+	bus = bus_between(buf[0], buf[1]);
+	if (!bus)
+		rc = RPMI_ERR_ALREADY;
+	else
+		bus->tearing_down = true;
+	spin_unlock(&buses_lock);
+	if (rc)
+		return fw_status_only(buf, resp_len, rc);
+	memcpy(req, buf, sizeof(req));
+	rc = bus_ask_target(c, target, RPMI_TEE_SIGNAL_BUS_TEARDOWN, req, 8,
+			    buf, &deferred);
+	if (deferred) {
+		*resp_len = 0;
+		return SBI_SUCCESS;
+	}
+	/* Told or not, the bus is down: pending signals are lost. */
+	spin_lock(&buses_lock);
+	bus->used = false;
+	spin_unlock(&buses_lock);
+	return fw_status_only(buf, resp_len, rc ? rc : RPMI_SUCCESS);
+}
+
+/* (TARGET_ID, SIGNAL_LEN, SIGNAL[N]) -> (STATUS) */
+static long signal_raise(const struct tee_endpoint *self, uint32_t *buf,
+			 unsigned long len, unsigned long *resp_len)
+{
+	const struct tee_endpoint *target = NULL;
+	struct tee_bus *bus = NULL;
+	uint64_t *pending = NULL, raised = 0;
+	uint32_t first = 0, count = 0;
+	int rc = RPMI_SUCCESS;
+
+	if (len < 12 || !buf[1] || len != 8 + 4 * (unsigned long)buf[1])
+		return fw_status_only(buf, resp_len, RPMI_ERR_INVALID_PARAM);
+	spin_lock(&buses_lock);
+	bus = bus_between(endpoint_id(self), buf[0]);
+	if (!bus) {
+		rc = RPMI_ERR_INVALID_PARAM;
+	} else if (bus->tearing_down) {
+		rc = RPMI_ERR_DENIED;
+	} else {
+		bus_range(bus, endpoint_id(self), &first, &count, &pending);
+		for (unsigned int i = 0; i < buf[1]; i++) {
+			if (buf[2 + i] < first || buf[2 + i] >= first + count)
+				rc = RPMI_ERR_INVALID_PARAM;
+			else
+				raised |= BIT64(buf[2 + i]);
+		}
+		if (!rc) {
+			*pending |= raised;
+			target = endpoint_by_id(buf[0]);
+		}
+	}
+	spin_unlock(&buses_lock);
+	/* The other side hears of it as of its channel's events. */
+	if (target)
+		mpxy_channel_events_due(&target->c->ch);
+	return fw_status_only(buf, resp_len, rc);
+}
+
+/*
+ * () -> (STATUS, FLAGS, TARGET_ID, SIGNAL_LEN, SIGNAL[N]): the pending
+ * signals of one bus, as many as fit; MORE_AVAILABLE when any remain, on
+ * this bus or another.
+ */
+static long signal_retrieve(const struct tee_endpoint *self, uint32_t *buf,
+			    unsigned long len, unsigned long resp_max,
+			    unsigned long *resp_len)
+{
+	uint32_t id = endpoint_id(self), n = 0, max = 0;
+	bool more = false;
+	int rc = RPMI_ERR_NO_DATA;
+
+	if (len)
+		return fw_status_only(buf, resp_len, RPMI_ERR_INVALID_PARAM);
+	max = resp_max > 16 ? (uint32_t)((resp_max - 16) / 4) : 0;
+	spin_lock(&buses_lock);
+	for (unsigned int i = 0; i < ARRAY_SIZE(buses); i++) {
+		struct tee_bus *bus = &buses[i];
+		uint64_t *pending = NULL;
+
+		if (!bus->used || (bus->sender != id && bus->target != id))
+			continue;
+		pending = bus_pending_for(bus, id);
+		if (!*pending)
+			continue;
+		if (rc == RPMI_SUCCESS) {
+			more = true;
+			break;
+		}
+		rc = RPMI_SUCCESS;
+		buf[2] = bus->sender == id ? bus->target : bus->sender;
+		for (uint32_t s = 0; s < bus->width && *pending; s++) {
+			if (!(*pending & BIT64(s)))
+				continue;
+			if (n == max) {
+				more = true;
+				break;
+			}
+			buf[4 + n++] = s;
+			*pending &= ~BIT64(s);
+		}
+	}
+	spin_unlock(&buses_lock);
+	if (rc)
+		return fw_status_only(buf, resp_len, rc);
+	buf[0] = RPMI_SUCCESS;
+	buf[1] = more ? SIGNAL_MORE_AVAILABLE : 0;
+	buf[3] = n;
+	*resp_len = 16 + 4 * n;
+	return SBI_SUCCESS;
+}
+
+/*
+ * The answer to a setup or teardown that went with the hart, now that it
+ * is back: what mpxy_context_resumed() hands the caller is the target's
+ * status, and the bus is made or unmade by it here.
+ */
+void tee_bus_answered(const struct fw_channel *c, uint32_t service,
+		      const uint32_t *req, int status)
+{
+	const struct tee_endpoint *self = endpoint_of(c);
+	struct tee_bus *bus = NULL;
+
+	if (!self)
+		return;
+	spin_lock(&buses_lock);
+	if (service == RPMI_TEE_SIGNAL_BUS_SETUP && status == RPMI_SUCCESS &&
+	    !bus_between(req[0], req[1])) {
+		for (unsigned int i = 0; i < ARRAY_SIZE(buses) && !bus; i++)
+			if (!buses[i].used)
+				bus = &buses[i];
+		if (bus)
+			*bus = (struct tee_bus){ .used = true,
+						 .sender = req[0],
+						 .target = req[1],
+						 .width = req[2],
+						 .sender_signals = req[3] };
+	} else if (service == RPMI_TEE_SIGNAL_BUS_TEARDOWN) {
+		bus = bus_between(req[0], req[1]);
+		if (bus)
+			bus->used = false;
+	}
+	spin_unlock(&buses_lock);
+}
+
+/* A stopped domain's buses go down, pending signals and all. */
+static void buses_of_domain_down(uint32_t id)
+{
+	spin_lock(&buses_lock);
+	for (unsigned int i = 0; i < ARRAY_SIZE(buses); i++)
+		if (buses[i].used &&
+		    (buses[i].sender == id || buses[i].target == id))
+			buses[i].used = false;
+	spin_unlock(&buses_lock);
+}
+
+/*
  * ---- the probes -----------------------------------------------------------
  */
 
@@ -762,7 +1093,9 @@ static long probe_features(uint32_t *buf, unsigned long len,
 		value = RPMI_TEE_MEMORY_FULL;
 		break;
 	case RPMI_TEE_FEATURE_SIGNAL_BUS:
-		value = RPMI_TEE_SIGNAL_NONE;
+		/* By the channel's own indication; no system MSI to name. */
+		value = RPMI_TEE_SIGNAL_SYSTEM_MSI |
+			(BUS_WIDTH_MAX << RPMI_TEE_SIGNAL_WIDTH_SHIFT);
 		break;
 	default:
 		return fw_status_only(buf, resp_len, RPMI_ERR_INVALID_PARAM);
@@ -972,9 +1305,13 @@ long tee_service(struct fw_channel *c, uint32_t service, uint32_t *buf,
 	case RPMI_TEE_MEMORY_PARCEL_RECLAIM:
 		return parcel_reclaim(self, buf, len, resp_len);
 	case RPMI_TEE_SIGNAL_BUS_SETUP:
+		return signal_bus_setup(c, self, buf, len, resp_len);
 	case RPMI_TEE_SIGNAL_BUS_TEARDOWN:
+		return signal_bus_teardown(c, self, buf, len, resp_len);
 	case RPMI_TEE_SIGNAL_RAISE:
+		return signal_raise(self, buf, len, resp_len);
 	case RPMI_TEE_SIGNAL_RETRIEVE:
+		return signal_retrieve(self, buf, len, resp_max, resp_len);
 	case RPMI_TEE_REGISTER_FOR_LIFECYCLE_INFO:
 		/* Optional, and not here; said as the specification says. */
 		return fw_status_only(buf, resp_len, RPMI_ERR_NOT_SUPPORTED);
@@ -1004,6 +1341,8 @@ int tee_channel_add(const void *fdt, int node, struct fw_channel *bridge)
 	     e->nr_services < CONFIG_MPXY_RPMI_TEE_MAX_SERVICES;
 	     i += TEE_UUID_SIZE)
 		memcpy(e->services[e->nr_services++], uuids + i, TEE_UUID_SIZE);
+	/* Signals are announced like events, of which it has none to fetch. */
+	c->ch.capability |= MPXY_CAP_GET_NOTIFICATIONS;
 	if (fw_channel_commit(c, bridge))
 		return -1;
 	if (e == &endpoints[nr_endpoints])

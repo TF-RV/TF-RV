@@ -80,6 +80,12 @@ long tee_service(struct fw_channel *c, uint32_t service, uint32_t *buf,
 		 unsigned long *resp_len);
 /* A TEE channel: a bridge's source with 'bridge', a domain's own without. */
 int tee_channel_add(const void *fdt, int node, struct fw_channel *bridge);
+/*
+ * A TEE group request that went with the hart has its answer: 'req' is
+ * its data (the first four words), 'status' what the target said.
+ */
+void tee_bus_answered(const struct fw_channel *c, uint32_t service,
+		      const uint32_t *req, int status);
 #endif
 
 #endif

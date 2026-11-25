@@ -98,6 +98,7 @@ struct bridge_slot {
 	unsigned int state;
 	int error; /* SLOT_FAILED: why */
 	const struct fw_channel *to;
+	struct fw_channel *from; /* the source channel it was sent on */
 	bool mm; /* MM_COMMUNICATE: two words back, the second bounded */
 	uint32_t out_size; /* ... by the output area's size */
 	size_t msg_len, rsp_len, rsp_max;
@@ -365,6 +366,7 @@ int fw_forward(struct fw_channel *c, unsigned int target, const void *msg,
 		*s = (struct bridge_slot){
 			.state = SLOT_SENT,
 			.to = c->bridge_target,
+			.from = c,
 			.mm = mm,
 			.out_size = out_size,
 			.msg_len = len,
@@ -501,6 +503,15 @@ void mpxy_context_resumed(struct trap_regs *regs)
 	else
 		len = s->rsp_len;
 	s->state = SLOT_FREE;
+#ifdef CONFIG_MPXY_RPMI_TEE
+	/* A signal bus asked for across the bridge: made by the answer. */
+	if (s->from->group == RPMI_GROUP_TEE && s->msg_len >= 8 + 8) {
+		const struct rpmi_hdr *hdr = (const struct rpmi_hdr *)s->msg;
+
+		tee_bus_answered(s->from, hdr->service, &s->msg[2],
+				 len ? (int32_t)s->rsp[0] : status);
+	}
+#endif
 
 	mpxy_shmem_access(true);
 	mem = mpxy_hart_shmem();

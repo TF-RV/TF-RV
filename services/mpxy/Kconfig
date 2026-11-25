@@ -110,6 +110,11 @@ config MPXY_RPMI_TEE_MAX_RECEIVERS
 	range 1 8
 	default 4
 
+config MPXY_RPMI_TEE_MAX_BUSES
+	int "Signal buses between endpoints at once"
+	depends on MPXY_RPMI_TEE
+	default 4
+
 config MPXY_RPMI_MAX_CHANNELS
 	int "Maximum number of RPMI channels"
 	depends on MPXY_RPMI

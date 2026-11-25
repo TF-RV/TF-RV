@@ -140,6 +140,13 @@ struct dom_shared {
 #define TCMD_PARCEL_ACCEPT 14
 #define TCMD_PARCEL_RELEASE 15
 #define TCMD_PEEK 16
+/*
+ * Signals, as the TEE: raise signal (param >> 8) to endpoint (param & 0xff),
+ * answer the status; retrieve, answer SIGNAL[0] | SIGNAL_LEN << 8 |
+ * TARGET_ID << 16 | FLAGS >> 16 << 24, or the negative status.
+ */
+#define TCMD_SIGNAL_RAISE 17
+#define TCMD_SIGNAL_RETRIEVE 18
 
 /*
  * A hypervisor's CSRs (harts with the H extension): some of HS-level and

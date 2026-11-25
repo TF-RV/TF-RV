@@ -506,8 +506,20 @@ bindings are the ones proposed for the same, under `riscv,` names.
   the parcel once nobody holds it (`_RECLAIM`), and a domain that stops
   releases and loses its parcels. `TEE_PROBE_MEMORY_PARCEL` and
   `_MEMORY` describe one to its creator and receivers, `_ENDPOINT` lists
-  an endpoint's own. Signals and the lifecycle calls answer
-  `RPMI_ERR_NOT_SUPPORTED` for now.
+  an endpoint's own. A signal bus is a set of signals between two
+  endpoints, set up by one with the other's consent
+  (`TEE_SIGNAL_BUS_SETUP` goes to the target as a forwarded request, and
+  only its yes makes the bus; between an REE and a TEE the REE asks): the
+  first `SENDER_SIGNALS` of its width are the target's to raise and the
+  sender's to retrieve, the rest the other way round. `TEE_SIGNAL_RAISE`
+  leaves signals pending, `TEE_SIGNAL_RETRIEVE` takes them, a bus at a
+  time, and `TEE_SIGNAL_BUS_TEARDOWN` drops them with the bus. Where the
+  group has the other side told by a "system MSI" the platform names,
+  this firmware tells it the way it tells of the TEE channel's
+  notification events, by the MSI set up through the channel's
+  attributes or by the channel's SSE event; `TEE_PROBE_FEATURES` says
+  System MSI and names no index. The lifecycle calls answer
+  `RPMI_ERR_NOT_SUPPORTED`.
 
 **The bridge's transport.** Domains with harts of their own use the queue.
 A bridge also serves domains that share a hart, which is what a trusted
@@ -626,8 +638,9 @@ with `IMAGE_SBITEST` disabled.
 1. **RPMI**: a wired P2A doorbell interrupt (an MSI one is there). Of the
    groups a firmware can serve itself, request forwarding between domains
    and the management mode built on it are there; the TEE group is
-   served as an experiment, from a revision that is not ratified, and
-   its signals and lifecycle calls are not there yet.
+   served as an experiment, from a revision that is not ratified, with
+   its lifecycle calls left out and signals announced the channel's way
+   rather than by a system MSI.
 2. The firmware's size is a build-time constant, and so is the most harts
    it can manage (a bit in a hart mask each). What there is
    of harts, domains and regions is counted at boot.
