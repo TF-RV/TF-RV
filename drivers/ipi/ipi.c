@@ -7,6 +7,7 @@
 #include <core/pmu.h>
 #include <core/rfence.h>
 #include <atomic.h>
+#include <domain.h>
 #include <ipi.h>
 #include <sbi/sbi.h>
 #include <util.h>
@@ -91,6 +92,10 @@ void ipi_process(void)
 		hart_halt();
 	if (pending & BIT(IPI_EVENT_RFENCE))
 		rfence_process();
+#ifdef CONFIG_DOMAINS
+	if (pending & BIT(IPI_EVENT_PMP))
+		domain_pmp_ipi();
+#endif
 	if (pending & BIT(IPI_EVENT_SMODE)) {
 		pmu_fw_event(SBI_PMU_FW_IPI_RECEIVED);
 		csr_set(mip, MIP_SSIP);

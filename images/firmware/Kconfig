@@ -65,4 +65,15 @@ config DOMAINS
 	  tree without any of it gives the one root domain, which is what
 	  the firmware does without this option.
 
+config DOMAIN_DYNAMIC_REGIONS
+	int "Regions a domain can be given at run time"
+	depends on DOMAINS
+	range 0 64
+	default 8
+	help
+	  Memory another domain lets a domain use for a while (the memory
+	  parcels of the TEE service group) takes regions beyond the tree's,
+	  one per power-of-two piece; this many are kept spare per domain. A
+	  region is a PMP entry on the domain's harts all the same.
+
 endif

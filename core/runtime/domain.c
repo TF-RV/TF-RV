@@ -12,11 +12,16 @@
 #include <core/hart.h>
 #include <core/hsm.h>
 #include <core/pmp.h>
+#include <atomic.h>
+#include <boot.h>
 #include <domain.h>
 #include <fdt_util.h>
+#include <hartmask.h>
 #include <heap.h>
+#include <ipi.h>
 #include <libfdt.h>
 #include <log.h>
+#include <spinlock.h>
 #include <string.h>
 #include <types_ext.h>
 #include <util.h>
@@ -107,14 +112,128 @@ static int add_region(struct domain *dom, unsigned long base,
 	/* By size: a region inside another one comes first, as it has to. */
 	for (i = dom->nr_regions++; i && dom->regions[i - 1].order > order; i--)
 		dom->regions[i] = dom->regions[i - 1];
-	dom->regions[i] = (struct domain_region){ base, order, perm, mmio };
+	dom->regions[i] = (struct domain_region){ base, order, perm, mmio, 0 };
 	return 0;
 }
 
+/* The tree's regions, and the spare ones for run time. */
 static void regions_alloc(struct domain *dom, unsigned int max)
 {
+	max += CONFIG_DOMAIN_DYNAMIC_REGIONS;
 	dom->regions = heap_alloc_array(max, sizeof(*dom->regions));
 	dom->max_regions = max;
+	dom->regions_lock = SPINLOCK_UNLOCK;
+}
+
+/*
+ * ---- regions at run time --------------------------------------------------
+ */
+
+/* Per hart: how many times it has reprogrammed its PMP on request. */
+static unsigned long pmp_generation[CONFIG_PLATFORM_HART_COUNT];
+
+void domain_pmp_ipi(void)
+{
+	pmp_domain_set();
+	atomic_add_ulong(&pmp_generation[this_hart_index()], 1);
+}
+
+/*
+ * The harts that run 'dom' take its regions as they are now; this one
+ * right here, the others when they have, which is waited for.
+ */
+static void regions_sync(const struct domain *dom)
+{
+	unsigned long before[CONFIG_PLATFORM_HART_COUNT] = {};
+	struct hartmask others = {};
+	unsigned int self = this_hart_index(), i = 0;
+	bool pending = true;
+
+	if (this_domain() == dom)
+		pmp_domain_set();
+	for (unsigned int h = 0; h < hart_table_size(); h++) {
+		if (h == self || !domain_hart_assigned(dom, h))
+			continue;
+		before[h] = atomic_load_ulong(&pmp_generation[h]);
+		hartmask_set(&others, h);
+	}
+	ipi_send_mask(&others, IPI_EVENT_PMP);
+	while (pending) {
+		pending = false;
+		for_each_hart_in_mask(i, &others)
+			if (atomic_load_ulong(&pmp_generation[i]) == before[i])
+				pending = true;
+		/* The other hart may be asking the same of this one. */
+		ipi_process();
+		cpu_relax();
+	}
+}
+
+/* The largest power of two that fits at 'base' within 'size'. */
+static unsigned int piece_order(paddr_t base, paddr_size_t size)
+{
+	unsigned int order = 0;
+
+	while (order + 1 < __RISCV_XLEN__ && BIT(order + 1) <= size &&
+	       IS_ALIGNED(base, BIT(order + 1)))
+		order++;
+	return order;
+}
+
+int domain_region_add(struct domain *dom, paddr_t base, paddr_size_t size,
+		      unsigned int perm, unsigned int tag)
+{
+	unsigned int pieces = 0;
+	paddr_t at = base;
+	paddr_size_t left = size;
+
+	if (!tag || !size || base + size < base)
+		return -1;
+	for (; left; pieces++) {
+		unsigned int order = piece_order(at, left);
+
+		if (order < 3)
+			return -1;
+		at += BIT(order);
+		left -= BIT(order);
+	}
+	spin_lock(&dom->regions_lock);
+	/* One PMP entry per piece, as the boot counts them. */
+	if (dom->nr_regions + pieces > dom->max_regions ||
+	    dom->nr_regions + pieces > pmp_domain_entries()) {
+		spin_unlock(&dom->regions_lock);
+		return -1;
+	}
+	for (at = base, left = size; left;) {
+		unsigned int order = piece_order(at, left);
+
+		add_region(dom, at, order, perm, false);
+		/* add_region() put it in order; find it to tag it. */
+		for (unsigned int i = 0; i < dom->nr_regions; i++)
+			if (dom->regions[i].base == at &&
+			    dom->regions[i].order == order)
+				dom->regions[i].tag = tag;
+		at += BIT(order);
+		left -= BIT(order);
+	}
+	spin_unlock(&dom->regions_lock);
+	regions_sync(dom);
+	return 0;
+}
+
+void domain_region_remove(struct domain *dom, unsigned int tag)
+{
+	unsigned int kept = 0;
+
+	if (!tag)
+		return;
+	spin_lock(&dom->regions_lock);
+	for (unsigned int i = 0; i < dom->nr_regions; i++)
+		if (dom->regions[i].tag != tag)
+			dom->regions[kept++] = dom->regions[i];
+	dom->nr_regions = kept;
+	spin_unlock(&dom->regions_lock);
+	regions_sync(dom);
 }
 
 static void root_domain_init(unsigned long next_addr, unsigned long next_mode)

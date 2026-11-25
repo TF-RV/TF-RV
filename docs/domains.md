@@ -7,7 +7,13 @@ everything the firmware does for S-mode on that hart goes by that domain:
 
 * **PMP.** After the firmware's own entries come the domain's regions,
   smallest first, with the domain's S/U-mode permissions. They are
-  programmed again whenever the hart changes domain.
+  programmed again whenever the hart changes domain, and when the regions
+  change: memory another domain lets this one use for a while (the memory
+  parcels of the TEE service group, [sbi.md](sbi.md)) comes and goes as
+  regions at run time, `DOMAIN_DYNAMIC_REGIONS` spare ones per domain, cut
+  into the power-of-two pieces PMP takes; every hart that runs the domain
+  has reprogrammed its PMP before the change is reported done, so that
+  what was taken away is out of reach by then.
 * **Addresses in SBI calls** (shared memory, buffers, start and resume
   addresses, event handlers) must lie in memory the domain can use that
   way: read-write, or executable for entry points.

@@ -28,6 +28,7 @@
 #include <memregion.h>
 #include <mpxy.h>
 #include <sbi/sbi.h>
+#include <spinlock.h>
 #include <timer.h>
 #include <types_ext.h>
 #include <util.h>
@@ -624,8 +625,10 @@ void pmp_domain_set(void)
 	/*
 	 * S/U-mode permissions only, which is what an unlocked rule is about
 	 * with Smepmp and without: the firmware reaches S-mode memory through
-	 * its window, or is not bound by these at all.
+	 * its window, or is not bound by these at all. Under the lock: the
+	 * regions change at run time (domain_region_add()).
 	 */
+	spin_lock(&((struct domain *)dom)->regions_lock);
 	for (unsigned int i = 0; i < dom->nr_regions; i++) {
 		const struct domain_region *r = &dom->regions[i];
 		unsigned int su = r->perm >> DOMAIN_PERM_SU_SHIFT;
@@ -645,6 +648,7 @@ void pmp_domain_set(void)
 		else
 			at += pmp_range_set(at, r->base, BIT(r->order), cfg);
 	}
+	spin_unlock(&((struct domain *)dom)->regions_lock);
 #else
 	pmp_all_set(at++, PMP_R | PMP_W | PMP_X);
 #endif

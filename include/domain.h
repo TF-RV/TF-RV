@@ -74,6 +74,7 @@ struct domain_region {
 	unsigned int order; /* size = 2^order; __RISCV_XLEN__: everything */
 	unsigned int perm;
 	bool mmio;
+	unsigned int tag; /* run-time region: whose; 0: the tree's, for good */
 };
 
 struct domain {
@@ -90,6 +91,7 @@ struct domain {
 	unsigned long stopping;
 	struct domain_region *regions; /* sorted, smallest first */
 	unsigned int nr_regions, max_regions;
+	unsigned long regions_lock; /* the array, while it changes */
 	int boot_hart; /* hart index, -1: none */
 	unsigned long next_addr;
 	unsigned long next_arg1;
@@ -139,6 +141,22 @@ unsigned int this_domain_key(void);
  * May S/U-mode of 'dom' access [addr, addr + size) the way 'perm' (SU bits)
  * says?
  */
+/*
+ * Regions that come and go at run time: memory another domain lets this one
+ * use for a while (the TEE group's parcels, <mpxy.h>). [base, base + size)
+ * with 'perm' (SU bits), cut into the power-of-two pieces PMP takes, each
+ * carrying 'tag' (not 0), by which they are taken back together. The harts
+ * that run 'dom' have their PMP reprogrammed before either call returns:
+ * what was taken away is out of reach by then. 0, or -1 when the domain's
+ * regions (CONFIG_DOMAIN_DYNAMIC_REGIONS spare ones per domain) or the
+ * hart's PMP entries would not take it, nothing added then.
+ */
+int domain_region_add(struct domain *dom, paddr_t base, paddr_size_t size,
+		      unsigned int perm, unsigned int tag);
+void domain_region_remove(struct domain *dom, unsigned int tag);
+/* The calling hart's PMP, from an IPI that asks for it. */
+void domain_pmp_ipi(void);
+
 bool domain_range_ok(const struct domain *dom, paddr_t addr, paddr_size_t size,
 		     unsigned int perm);
 

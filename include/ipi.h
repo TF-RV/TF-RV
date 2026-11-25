@@ -20,6 +20,8 @@ enum ipi_event {
 	IPI_EVENT_HALT, /* stop executing, for good */
 	/* pass through the trap exit: an event is due */
 	IPI_EVENT_SSE,
+	/* the regions of the hart's domain changed: program the PMP again */
+	IPI_EVENT_PMP,
 	IPI_EVENT_COUNT,
 };
 
