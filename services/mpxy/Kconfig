@@ -88,6 +88,28 @@ config MPXY_RPMI_TEE_MAX_SERVICES
 	depends on MPXY_RPMI_TEE
 	default 4
 
+config MPXY_RPMI_TEE_MAX_PARCELS
+	int "Memory parcels alive at once"
+	depends on MPXY_RPMI_TEE
+	default 8
+	help
+	  Memory an endpoint shares with others, block lists the firmware
+	  keeps while a parcel exists. A receiver that accepts one has its
+	  blocks as regions of its domain (DOMAIN_DYNAMIC_REGIONS), one PMP
+	  entry per power-of-two piece.
+
+config MPXY_RPMI_TEE_MAX_BLOCKS
+	int "Blocks a parcel can have"
+	depends on MPXY_RPMI_TEE
+	range 1 16
+	default 4
+
+config MPXY_RPMI_TEE_MAX_RECEIVERS
+	int "Receivers a parcel can have"
+	depends on MPXY_RPMI_TEE
+	range 1 8
+	default 4
+
 config MPXY_RPMI_MAX_CHANNELS
 	int "Maximum number of RPMI channels"
 	depends on MPXY_RPMI

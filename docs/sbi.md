@@ -493,8 +493,20 @@ bindings are the ones proposed for the same, under `riscv,` names.
   channel, or with the hart when the caller's channel is a source of the
   target's bridge; what the target completes it with is the caller's
   answer, status first. The sender must be who it says, the target must
-  exist and, where it lists services, implement the one named. The rest
-  of the group (memory parcels, signals, lifecycle) answers
+  exist and, where it lists services, implement the one named. Memory
+  parcels are memory of the creator's that other endpoints may use:
+  `TEE_MEMORY_PARCEL_CREATE` (and `_APPEND`) names blocks of pages the
+  creator has, and not the firmware's, with the receivers and the access
+  each gets; sharing only, the creator keeps its access and a donation is
+  refused. A receiver that accepts (`_ACCEPT`, `_ACCEPT_MEMORY` for the
+  blocks that did not fit), its view of the parcel checked against the
+  creator's, has the blocks as regions of its domain from then on
+  ([domains.md](domains.md), `DOMAIN_DYNAMIC_REGIONS`), until it releases
+  them (`_RELEASE`, zeroed if either side asked); the creator reclaims
+  the parcel once nobody holds it (`_RECLAIM`), and a domain that stops
+  releases and loses its parcels. `TEE_PROBE_MEMORY_PARCEL` and
+  `_MEMORY` describe one to its creator and receivers, `_ENDPOINT` lists
+  an endpoint's own. Signals and the lifecycle calls answer
   `RPMI_ERR_NOT_SUPPORTED` for now.
 
 **The bridge's transport.** Domains with harts of their own use the queue.
@@ -615,7 +627,7 @@ with `IMAGE_SBITEST` disabled.
    groups a firmware can serve itself, request forwarding between domains
    and the management mode built on it are there; the TEE group is
    served as an experiment, from a revision that is not ratified, and
-   its memory parcels, signals and lifecycle calls are not there yet.
+   its signals and lifecycle calls are not there yet.
 2. The firmware's size is a build-time constant, and so is the most harts
    it can manage (a bit in a hart mask each). What there is
    of harts, domains and regions is counted at boot.

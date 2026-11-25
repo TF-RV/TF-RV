@@ -172,6 +172,15 @@ static inline void mpxy_context_resumed(struct trap_regs *regs)
  */
 uint32_t *mpxy_hart_shmem(void);
 
+/* Domain 'index' has been stopped: what it held of other domains goes. */
+#ifdef CONFIG_MPXY_RPMI_TEE
+void mpxy_domain_stopped(unsigned int index);
+#else
+static inline void mpxy_domain_stopped(unsigned int index)
+{
+}
+#endif
+
 #ifdef CONFIG_MPXY
 void mpxy_indicate(void);
 void mpxy_hart_init(void);

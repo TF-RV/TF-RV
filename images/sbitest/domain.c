@@ -453,7 +453,14 @@ static void test_bridge(void)
 #define TEE_PROBE_SELF 4
 #define TEE_PROBE_ENDPOINT 5
 #define TEE_PROBE_SERVICE 8
+#define TEE_PROBE_MEMORY_PARCEL 6
+#define TEE_PROBE_MEMORY_PARCEL_MEMORY 7
+#define TEE_PARCEL_CREATE 0x0d
+#define TEE_PARCEL_RECLAIM 0x12
 #define TEE_CALL 0x17
+#define TEE_ACCESS_RW (BIT(29) | BIT(30))
+#define TEE_MEM_PARCELS 5
+#define PARCEL_FINALIZE_FLAG BIT(31)
 
 /* A call of the TEE group on this domain's channel: the error, else STATUS. */
 static long tee_call(unsigned long service, unsigned long len,
@@ -574,8 +581,140 @@ static void test_tee(void)
 	      "the trusted domain after serving");
 	sbi_call3(SBI_EXT_MPXY, MPXY_SET_SHMEM, ~UL(0), ~UL(0), 0);
 }
+
+/*
+ * (CREATOR_INFO, FLAGS, NONCE, LABEL, 1 receiver, 1 block) of a parcel over
+ * 'page', shared read-write with 'tee'; 'flags' as given.
+ */
+static void parcel_create_set(uint32_t self, uint32_t tee, unsigned long page,
+			      uint32_t flags)
+{
+	static const char label[16] = "parcel-test";
+
+	mm_page[0] = self;
+	mm_page[1] = TEE_ACCESS_RW;
+	mm_page[2] = flags;
+	mm_page[3] = PARCEL_NONCE;
+	memcpy(&mm_page[4], label, 16);
+	mm_page[8] = 1;
+	mm_page[9] = 1;
+	mm_page[10] = tee;
+	mm_page[11] = TEE_ACCESS_RW;
+	mm_page[12] = (uint32_t)page; /* one page: PAGE_COUNT 0 */
+	mm_page[13] = high32_from_64(page);
+}
+
+/* Memory parcels: a page of this domain's, shared with the TEE and back. */
+static void test_parcels(void)
+{
+	uint32_t *page = (uint32_t *)DOM_PARCEL_PAGE;
+	uint32_t self = 0, tee = 0, id = 0, n = 0;
+	unsigned long got = 0;
+	struct sbiret ret = {};
+
+	printf("  parcels\n");
+	CHECK_RET(sbi_call3(SBI_EXT_MPXY, MPXY_SET_SHMEM,
+			    (unsigned long)mm_page, 0, 0),
+		  SBI_SUCCESS);
+	CHECK(tee_call(TEE_PROBE_SELF, 0, NULL) == 0, "probe self");
+	self = mm_page[1];
+	mm_page[0] = 0;
+	CHECK(tee_call(TEE_PROBE_SYSTEM, 4, NULL) == 0, "probe system");
+	for (n = 0; n < mm_page[2] && n < 8; n++)
+		if (mm_page[4 + 2 * n] & BIT(31))
+			tee = mm_page[3 + 2 * n];
+	mm_page[0] = 2; /* MEMORY_SHARE */
+	CHECK(tee_call(TEE_PROBE_FEATURES, 4, NULL) == 0 && mm_page[1] == 2,
+	      "memory sharing: %u", mm_page[1]);
+
+	for (n = 0; n < 1024; n++)
+		page[n] = PARCEL_PATTERN + n;
+	ret = enter(TCMD(TCMD_PEEK, DOM_PARCEL_PAGE >> 12));
+	CHECK(!ret.error && ret.value == CAUSE_LOAD_ACCESS,
+	      "the TEE reads the page before it is shared: %ld", ret.value);
+
+	/* Not this domain's memory, not a receiver, not a donation. */
+	parcel_create_set(self, tee, DOM_TMEM, PARCEL_FINALIZE_FLAG);
+	CHECK(tee_call(TEE_PARCEL_CREATE, 56, NULL) == -4,
+	      "sharing memory one does not have");
+	parcel_create_set(self, self, DOM_PARCEL_PAGE, PARCEL_FINALIZE_FLAG);
+	CHECK(tee_call(TEE_PARCEL_CREATE, 56, NULL) == -3,
+	      "sharing with oneself");
+	parcel_create_set(self, tee, DOM_PARCEL_PAGE,
+			  PARCEL_FINALIZE_FLAG | BIT(30));
+	CHECK(tee_call(TEE_PARCEL_CREATE, 56, NULL) == -2, "a donation");
+
+	parcel_create_set(self, tee, DOM_PARCEL_PAGE, PARCEL_FINALIZE_FLAG);
+	CHECK(tee_call(TEE_PARCEL_CREATE, 56, NULL) == 0 && mm_page[1],
+	      "creating a parcel: %x %u", mm_page[0], mm_page[1]);
+	id = mm_page[1];
+
+	mm_page[0] = id;
+	mm_page[1] = self;
+	CHECK(tee_call(TEE_PROBE_MEMORY_PARCEL, 8, &got) == 0 &&
+	      !memcmp(&mm_page[1], "parcel-test", 12) && mm_page[5] == 2 &&
+	      mm_page[6] == self && (mm_page[7] & BIT(1)) &&
+	      mm_page[8] == tee && !(mm_page[9] & BIT(0)) && got == 40,
+	      "the parcel probed: %u endpoints, %x/%x, %lu bytes", mm_page[5],
+	      mm_page[7], mm_page[9], got);
+	mm_page[0] = id;
+	mm_page[1] = self;
+	mm_page[2] = 0;
+	CHECK(tee_call(TEE_PROBE_MEMORY_PARCEL_MEMORY, 12, NULL) == 0 &&
+	      mm_page[1] == 1 && !mm_page[2] &&
+	      mm_page[3] == (uint32_t)DOM_PARCEL_PAGE,
+	      "the parcel's memory probed: %u blocks, %x", mm_page[1],
+	      mm_page[3]);
+	mm_page[0] = self;
+	mm_page[1] = TEE_MEM_PARCELS;
+	mm_page[2] = 0;
+	CHECK(tee_call(TEE_PROBE_ENDPOINT, 12, NULL) == 0 && mm_page[2] == 4 &&
+	      mm_page[3] == id,
+	      "the endpoint's parcels: %u bytes, %u", mm_page[2], mm_page[3]);
+
+	/* The TEE: a wrong nonce first, then the parcel's. */
+	ret = enter(TCMD(TCMD_PARCEL_ACCEPT, id | (PARCEL_NONCE + 1) << 8));
+	CHECK(!ret.error && ret.value == -3,
+	      "accepting with a wrong nonce: %ld", ret.value);
+	ret = enter(TCMD(TCMD_PARCEL_ACCEPT, id | PARCEL_NONCE << 8));
+	CHECK(!ret.error && (uint32_t)ret.value == PARCEL_PATTERN,
+	      "the TEE accepts and reads: %lx", ret.value);
+	mm_page[0] = id;
+	mm_page[1] = self;
+	CHECK(tee_call(TEE_PROBE_MEMORY_PARCEL, 8, NULL) == 0 &&
+	      (mm_page[9] & BIT(0)),
+	      "the receiver accepted, as probed: %x", mm_page[9]);
+	mm_page[0] = id;
+	CHECK(tee_call(TEE_PARCEL_RECLAIM, 4, NULL) == -4,
+	      "reclaiming what is still accepted");
+
+	/* The TEE releases, zeroed: the page is gone from it, and empty. */
+	ret = enter(TCMD(TCMD_PARCEL_RELEASE, id | BIT(8)));
+	CHECK(!ret.error && ret.value == CAUSE_LOAD_ACCESS,
+	      "the TEE after releasing: %ld", ret.value);
+	for (n = 0; n < 1024 && !page[n]; n++)
+		;
+	CHECK(n == 1024, "the page zeroed: word %u is %x", n, page[n]);
+	mm_page[0] = id;
+	CHECK(tee_call(TEE_PARCEL_RECLAIM, 4, NULL) == 0 &&
+	      (mm_page[1] & BIT(31)),
+	      "reclaiming: flags %x", mm_page[1]);
+	mm_page[0] = id;
+	CHECK(tee_call(TEE_PARCEL_RECLAIM, 4, NULL) == -3,
+	      "reclaiming twice");
+	mm_page[0] = self;
+	mm_page[1] = TEE_MEM_PARCELS;
+	mm_page[2] = 0;
+	CHECK(tee_call(TEE_PROBE_ENDPOINT, 12, NULL) == 0 && !mm_page[2],
+	      "no parcel left: %u bytes", mm_page[2]);
+	sbi_call3(SBI_EXT_MPXY, MPXY_SET_SHMEM, ~UL(0), ~UL(0), 0);
+}
 #else
 static void test_tee(void)
+{
+}
+
+static void test_parcels(void)
 {
 }
 #endif
@@ -670,6 +809,7 @@ void test_domains(unsigned long boot, unsigned long other)
 	    .value) {
 		test_bridge();
 		test_tee();
+		test_parcels();
 	}
 	if (count == 4)
 		test_island(boot);

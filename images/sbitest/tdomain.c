@@ -250,7 +250,12 @@ void services_clean(unsigned long *mem)
 #define REQFWD_RETRIEVE 2
 #define REQFWD_COMPLETE 3
 #define TEE_PROBE_SELF 4
+#define TEE_PROBE_MEMORY_PARCEL 6
+#define TEE_PARCEL_ACCEPT 0x0f
+#define TEE_PARCEL_ACCEPT_MEMORY 0x10
+#define TEE_PARCEL_RELEASE 0x11
 #define TEE_CALL 0x17
+#define TEE_ACCESS_RW (BIT(29) | BIT(30))
 #define RPMI_ERR_NO_DATA (-14)
 #define RPMI_ERR_NOT_SUPPORTED (-2)
 #define MM_MSI_DATA U(0xfeed)
@@ -454,6 +459,112 @@ static void tee_call_serve(unsigned long channel, uint32_t *page,
 }
 
 /*
+ * Accept parcel 'id' as the TEE, on its own channel: the first word of the
+ * memory, or the negative status of what failed.
+ */
+static unsigned long parcel_accept(unsigned long hartid, uint32_t id,
+				   uint32_t nonce)
+{
+	uint32_t *page = (uint32_t *)(DOM_TMEM + 0x40000 + 0x1000 * hartid);
+	uint32_t self = 0, creator = 0, creator_access = 0, access = 0;
+	unsigned long base = 0, value = 0;
+	long rc = 0;
+
+	if (sbi_call3(SBI_EXT_MPXY, MPXY_SET_SHMEM, (unsigned long)page, 0, 0)
+	    .error)
+		return (unsigned long)-100;
+	rc = reqfwd_call(DOM_CHANNEL_TEE_TRUSTED, page, TEE_PROBE_SELF, 0);
+	self = page[1];
+	/* Who created it, with what access, and what this one is given. */
+	page[0] = id;
+	page[1] = self;
+	if (!rc)
+		rc = reqfwd_call(DOM_CHANNEL_TEE_TRUSTED, page,
+				 TEE_PROBE_MEMORY_PARCEL, 8);
+	if (!rc) {
+		creator = page[6];
+		creator_access = page[7] & ~U(3);
+		for (uint32_t i = 1; i < page[5]; i++)
+			if (page[6 + 2 * i] == self)
+				access = page[7 + 2 * i] & ~U(3);
+	}
+	page[0] = id;
+	page[1] = nonce;
+	page[2] = self;
+	page[3] = access;
+	page[4] = creator;
+	page[5] = creator_access;
+	page[6] = 0; /* the others checked, no hint, no zeroing */
+	page[7] = 0;
+	page[8] = 0;
+	page[9] = 16; /* pages at most */
+	page[10] = 1; /* the other receiver, as this one knows it */
+	page[11] = creator;
+	page[12] = creator_access;
+	if (!rc)
+		rc = reqfwd_call(DOM_CHANNEL_TEE_TRUSTED, page,
+				 TEE_PARCEL_ACCEPT, 52);
+	/*
+	 * Wrong on purpose: the creator is not a receiver. Then as it should
+	 * be: no other receiver.
+	 */
+	if (rc == -3) {
+		page[0] = id;
+		page[1] = nonce;
+		page[2] = self;
+		page[3] = access;
+		page[4] = creator;
+		page[5] = creator_access;
+		page[6] = 0;
+		page[7] = 0;
+		page[8] = 0;
+		page[9] = 16;
+		page[10] = 0;
+		rc = reqfwd_call(DOM_CHANNEL_TEE_TRUSTED, page,
+				 TEE_PARCEL_ACCEPT, 44);
+	}
+	if (!rc && page[2] >= 1) {
+		base = (unsigned long)(page[4] & ~U(0xfff));
+		/* The rest of the blocks, if the answer did not hold them. */
+		while (!rc && page[3]) {
+			page[1] = page[2];
+			page[0] = id;
+			rc = reqfwd_call(DOM_CHANNEL_TEE_TRUSTED, page,
+					 TEE_PARCEL_ACCEPT_MEMORY, 8);
+		}
+	}
+	if (!rc)
+		value = trusted_probe(base, 0) ?
+				(unsigned long)-101 :
+				io_read32(base);
+	sbi_call3(SBI_EXT_MPXY, MPXY_SET_SHMEM, ~UL(0), ~UL(0), 0);
+	return rc ? (unsigned long)rc : value;
+}
+
+/* Release parcel 'id': what reading its page does afterwards. */
+static unsigned long parcel_release(unsigned long hartid, uint32_t id,
+				    bool zero)
+{
+	uint32_t *page = (uint32_t *)(DOM_TMEM + 0x40000 + 0x1000 * hartid);
+	long rc = 0;
+
+	if (sbi_call3(SBI_EXT_MPXY, MPXY_SET_SHMEM, (unsigned long)page, 0, 0)
+	    .error)
+		return (unsigned long)-100;
+	rc = reqfwd_call(DOM_CHANNEL_TEE_TRUSTED, page, TEE_PROBE_SELF, 0);
+	page[3] = page[1];
+	page[0] = id;
+	page[1] = zero ? BIT(31) : 0;
+	page[2] = 1;
+	if (!rc)
+		rc = reqfwd_call(DOM_CHANNEL_TEE_TRUSTED, page,
+				 TEE_PARCEL_RELEASE, 16);
+	sbi_call3(SBI_EXT_MPXY, MPXY_SET_SHMEM, ~UL(0), ~UL(0), 0);
+	return rc ? (unsigned long)rc :
+		    (unsigned long)trusted_probe(DOM_PARCEL_PAGE, 0);
+}
+
+/*
  * Requests of the bridge. Nothing here gives the hart back: asking for a
  * message when there is none does, and so does completing one; either call
  * returns when the hart comes with the next request.
@@ -561,6 +672,17 @@ static void __noreturn trusted_serve(unsigned long hartid, unsigned long value)
 			break;
 		case TCMD_BRIDGE_SERVE:
 			value = bridge_serve(hartid, param);
+			break;
+		case TCMD_PARCEL_ACCEPT:
+			value = parcel_accept(hartid, param & 0xff,
+					      (uint32_t)(param >> 8));
+			break;
+		case TCMD_PARCEL_RELEASE:
+			value = parcel_release(hartid, param & 0xff,
+					       param & BIT(8));
+			break;
+		case TCMD_PEEK:
+			value = (unsigned long)trusted_probe(param << 12, 0);
 			break;
 		case TCMD_WAIT:
 			WRITE_ONCE(DOM_SHARED->waiting, hartid + 1);

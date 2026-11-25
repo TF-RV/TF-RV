@@ -964,6 +964,7 @@ long domain_stop(struct trap_regs *regs, struct domain *dom)
 	 * pending.
 	 */
 	sse_domain_reset(dom->index);
+	mpxy_domain_stopped(dom->index);
 	atomic_store_ulong(&dom->stopping, 0);
 	spin_unlock(&stop_lock);
 	if (dom == this_domain())

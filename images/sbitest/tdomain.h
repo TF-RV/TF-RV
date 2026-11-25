@@ -68,6 +68,13 @@ struct dom_shared {
 #define DOM_CHANNEL_TEE UL(0x3004)
 #define DOM_CHANNEL_TEE_TRUSTED UL(0x3005)
 #define TEE_XOR 0x5a
+/*
+ * A page of "untrusted"'s, past the shared page, that "trusted" has no
+ * access to until it is shared as a memory parcel.
+ */
+#define DOM_PARCEL_PAGE (DOM_TMEM + 2 * DOM_MEM_SIZE + 0x1000)
+#define PARCEL_NONCE UL(0x7e57)
+#define PARCEL_PATTERN U(0x9a4ce100)
 #define TEE_SERVICE_UUID                                                    \
 	{                                                                   \
 		0x48, 0x61, 0x78, 0xe0, 0xe7, 0xf8, 0x11, 0xe3, 0xbc, 0x5e, \
@@ -123,6 +130,16 @@ struct dom_shared {
  * exit after the last: count | MM_BAD.
  */
 #define TCMD_BRIDGE_SERVE 12
+/*
+ * The TEE group's memory parcels, as the TEE: accept parcel (param & 0xff)
+ * with nonce (param >> 8) and answer the first word of its memory, or the
+ * negative RPMI status; release it (param & 0xff), zeroed if param bit 8,
+ * and answer what reading its page then does (the trap cause, 0 for none).
+ * TCMD_PEEK: the same of the page param << 12.
+ */
+#define TCMD_PARCEL_ACCEPT 14
+#define TCMD_PARCEL_RELEASE 15
+#define TCMD_PEEK 16
 
 /*
  * A hypervisor's CSRs (harts with the H extension): some of HS-level and
