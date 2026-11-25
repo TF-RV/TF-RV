@@ -796,8 +796,12 @@ void __noreturn hart_enter_smode(unsigned long entry, unsigned long arg0,
 #endif
 	csr_write(mstatus, mstatus);
 
-	/* A defined S-mode state: no translation, no interrupts. */
-	csr_write(stvec, entry);
+	/*
+	 * A defined S-mode state: no translation, no interrupts. The entry is
+	 * an instruction address, 2-byte aligned with C; stvec's low bits are
+	 * the mode, and a reserved one is not written.
+	 */
+	csr_write(stvec, entry & ~UL(3));
 	csr_write(sscratch, 0);
 	csr_write(sie, 0);
 	csr_write(satp, 0);

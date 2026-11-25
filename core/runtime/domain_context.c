@@ -562,7 +562,7 @@ static void context_fresh(struct domain_context *ctx,
 	ctx->regs.mepc = dom->next_addr;
 	ctx->regs.a0 = this_hartid();
 	ctx->regs.a1 = dom->next_arg1;
-	ctx->stvec = dom->next_addr;
+	ctx->stvec = dom->next_addr & ~UL(3); /* the mode bits: direct */
 	ctx->timer = ~ULL(0);
 	ctx->vstimecmp = ~ULL(0);
 	for (unsigned int i = 0; i < 4; i++)
