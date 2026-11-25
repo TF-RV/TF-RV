@@ -57,6 +57,8 @@ static void print_features(void)
 		[HART_FEAT_RAS_IRQ] = "ras-irq",
 		[HART_FEAT_ZICFILP] = "zicfilp",
 		[HART_FEAT_ZICFISS] = "zicfiss",
+		[HART_FEAT_SSCTR] = "ssctr",
+		[HART_FEAT_SSQOSID] = "ssqosid",
 	};
 
 	pr_info("features:");

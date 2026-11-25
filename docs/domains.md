@@ -140,20 +140,21 @@ and the next enter boots the domain again.
 
 What is switched, per domain and hart: the register file; sstatus, sie, sip
 (SSIP), stvec, sscratch, sepc, scause, stval, satp, scounteren, senvcfg,
-sstateen0-3; the
-timer deadline (stimecmp, or the M-mode timer's); the floating-point
-registers and fcsr; the vector registers and CSRs up to
+sstateen0-3, srmcfg (Ssqosid), sctrctl, sctrstatus and sctrdepth (Ssctr;
+the records themselves stay with the domain that made them: a switch
+clears them); the timer deadline (stimecmp, or the M-mode timer's); the
+floating-point registers and fcsr; the vector registers and CSRs up to
 the boot hart's VLEN, which is what a context has room for (a hart with
 larger ones has them cleared instead: nothing leaks, nothing survives the
 call); on a hart with the H extension the hypervisor CSRs (hstatus, hedeleg,
 hideleg, hie, hvip, hcounteren, hgeie, htval, htinst, hgatp, htimedelta,
-henvcfg, hstateen0, and the AIA's hvien, hvictl, hviprio) and the VS-level
-ones of the guest it had set up (vsstatus to vsatp, vstimecmp, vsiselect),
-with the guest address translation caches flushed on the way, since two
-domains' VMIDs are the same numbers; the MPXY shared memory. All of the
-floating-point and vector state is switched whether sstatus says it is in
-use or not, so that a domain never finds another one's values. The address
-translation caches are flushed.
+henvcfg, hstateen0, vsctrctl, and the AIA's hvien, hvictl, hviprio) and the
+VS-level ones of the guest it had set up (vsstatus to vsatp, vstimecmp,
+vsiselect), with the guest address translation caches flushed on the way,
+since two domains' VMIDs are the same numbers; the MPXY shared memory. All
+of the floating-point and vector state is switched whether sstatus says it
+is in use or not, so that a domain never finds another one's values. The
+address translation caches are flushed.
 
 While a hart is away, the domain it left sees it as started. An IPI for it
 is kept and delivered when it is back; remote fences skip it (it flushes on

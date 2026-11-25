@@ -69,6 +69,7 @@ enum hyp_csr {
 	HYP_VSCAUSE,
 	HYP_VSTVAL,
 	HYP_VSATP,
+	HYP_VSCTRCTL, /* Ssctr with H: 0 without */
 	HYP_FIRST_AIA,
 	HYP_HVIEN = HYP_FIRST_AIA,
 	HYP_HVICTL,
@@ -114,6 +115,8 @@ struct domain_context {
 	struct trap_regs regs;
 	unsigned long sie, sip, stvec, sscratch, sepc, scause, stval, satp;
 	unsigned long scounteren, senvcfg, sstateen[4];
+	unsigned long srmcfg; /* Ssqosid */
+	unsigned long sctrctl, sctrstatus, sctrdepth; /* Ssctr */
 #if __RISCV_XLEN__ == 32
 	bool elp; /* mstatush.MPELP: in the saved mstatus on RV64 */
 #endif
@@ -282,6 +285,8 @@ static unsigned long hyp_csr_read(enum hyp_csr csr)
 		return csr_read(CSR_VSTVAL);
 	case HYP_VSATP:
 		return csr_read(CSR_VSATP);
+	case HYP_VSCTRCTL:
+		return hart_has(HART_FEAT_SSCTR) ? csr_read(CSR_VSCTRCTL) : 0;
 	case HYP_HVIEN:
 		return csr_read(CSR_HVIEN);
 	case HYP_HVICTL:
@@ -367,6 +372,10 @@ static void hyp_csr_write(enum hyp_csr csr, unsigned long val)
 		break;
 	case HYP_VSATP:
 		csr_write(CSR_VSATP, val);
+		break;
+	case HYP_VSCTRCTL:
+		if (hart_has(HART_FEAT_SSCTR))
+			csr_write(CSR_VSCTRCTL, val);
 		break;
 	case HYP_HVIEN:
 		csr_write(CSR_HVIEN, val);
@@ -481,6 +490,13 @@ static void context_save(struct domain_context *ctx,
 		ctx->senvcfg = csr_read(CSR_SENVCFG);
 	for (unsigned int i = 0; i < 4 && hart_has(HART_FEAT_SMSTATEEN); i++)
 		ctx->sstateen[i] = hart_sstateen_read(i);
+	if (hart_has(HART_FEAT_SSQOSID))
+		ctx->srmcfg = csr_read(CSR_SRMCFG);
+	if (hart_has(HART_FEAT_SSCTR)) {
+		ctx->sctrctl = csr_read(CSR_SCTRCTL);
+		ctx->sctrstatus = csr_read(CSR_SCTRSTATUS);
+		ctx->sctrdepth = csr_read(CSR_SCTRDEPTH);
+	}
 	ctx->timer = timer_smode_get();
 	/* Nobody's while the hart is between two contexts. */
 	ctx->mpxy_shmem = mpxy_hart_shmem_swap(MPXY_SHMEM_NONE);
@@ -512,6 +528,19 @@ static void context_restore(struct domain_context *ctx, bool fresh)
 	csr_write(scause, ctx->scause);
 	csr_write(stval, ctx->stval);
 	csr_write(satp, ctx->satp);
+	if (hart_has(HART_FEAT_SSQOSID))
+		csr_write(CSR_SRMCFG, ctx->srmcfg);
+	if (hart_has(HART_FEAT_SSCTR)) {
+		/*
+		 * The records are of the domain that made them, and stay
+		 * with it: the next one starts with an empty buffer. Status
+		 * before control, so that nothing is recorded in between.
+		 */
+		asm volatile(SCTRCLR_INSN ::: "memory");
+		csr_write(CSR_SCTRDEPTH, ctx->sctrdepth);
+		csr_write(CSR_SCTRSTATUS, ctx->sctrstatus);
+		csr_write(CSR_SCTRCTL, ctx->sctrctl);
+	}
 	csr_write(scounteren, ctx->scounteren);
 	if (hart_has(HART_FEAT_MENVCFG))
 		csr_write(CSR_SENVCFG, ctx->senvcfg);
@@ -589,6 +618,9 @@ static void context_fresh(struct domain_context *ctx,
 		ctx->hyp[HYP_HSTATUS] = csr_read(CSR_HSTATUS) & HSTATUS_VSXL;
 #endif
 	ctx->mpxy_shmem = MPXY_SHMEM_NONE;
+	/* The depth as the hart has it; one it lacks, it would refuse. */
+	if (hart_has(HART_FEAT_SSCTR))
+		ctx->sctrdepth = csr_read(CSR_SCTRDEPTH);
 	if (vec) {
 		memset(vec, 0, sizeof(*vec) + 32 * vec_bytes);
 		/* vill, as out of reset */

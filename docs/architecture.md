@@ -45,8 +45,8 @@ IPI device, interrupt controllers, reset and suspend devices, the RPMI
 shared-memory transport. The `generic` platform is that and nothing more;
 QEMU `virt` adds what the tests need. The ISA extensions the firmware uses
 (Sstc, Smepmp, Sscofpmf, Smstateen, Sdtrig, Ssdbltrp, AIA, the H
-extension, Zkr, Smcntrpmf, Zicfilp, Zicfiss) are probed on the boot hart,
-and everything works without them, slower or with less.
+extension, Zkr, Smcntrpmf, Zicfilp, Zicfiss, Ssctr, Ssqosid) are probed on
+the boot hart, and everything works without them, slower or with less.
 [Build system](build-system.md) says how a platform, a driver, a service or
 an image is added.
 

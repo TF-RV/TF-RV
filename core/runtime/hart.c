@@ -301,6 +301,10 @@ void hart_detect_features(void)
 	features[HART_FEAT_ZICFISS] = features[HART_FEAT_MENVCFG] &&
 				      envcfg_bit_sticks(ENVCFG_SSE_BIT) &&
 				      isa_allows("zicfiss");
+	features[HART_FEAT_SSCTR] = csr_probe(CSR_SCTRCTL, &val) &&
+				    isa_allows("ssctr");
+	features[HART_FEAT_SSQOSID] = csr_probe(CSR_SRMCFG, &val) &&
+				      isa_allows("ssqosid");
 	if (csr_probe(CSR_MSECCFG, &val) && isa_allows("zkr")) {
 		csr_set(CSR_MSECCFG, MSECCFG_SSEED);
 		features[HART_FEAT_ZKR] = csr_read(CSR_MSECCFG) & MSECCFG_SSEED;
@@ -435,14 +439,21 @@ static void envcfg_init(void)
  */
 static void stateen_init(void)
 {
+	uint64_t known = STATEEN0_KNOWN;
+
 	if (!hart_has(HART_FEAT_SMSTATEEN))
 		return;
-	csr_write(CSR_MSTATEEN0, (unsigned long)STATEEN0_KNOWN);
+	/* The two with S-mode registers of their own: the tree has a veto. */
+	if (!hart_has(HART_FEAT_SSCTR))
+		known &= ~STATEEN0_CTR;
+	if (!hart_has(HART_FEAT_SSQOSID))
+		known &= ~STATEEN0_SRMCFG;
+	csr_write(CSR_MSTATEEN0, (unsigned long)known);
 	csr_write(CSR_MSTATEEN0 + 1, 0);
 	csr_write(CSR_MSTATEEN0 + 2, 0);
 	csr_write(CSR_MSTATEEN0 + 3, 0);
 #if __RISCV_XLEN__ == 32
-	csr_write(CSR_MSTATEEN0H, high32_from_64(STATEEN0_KNOWN));
+	csr_write(CSR_MSTATEEN0H, high32_from_64(known));
 	csr_write(CSR_MSTATEEN0H + 1, 0);
 	csr_write(CSR_MSTATEEN0H + 2, 0);
 	csr_write(CSR_MSTATEEN0H + 3, 0);
@@ -772,6 +783,19 @@ void hart_runtime_init(void)
 	if (hart_has(HART_FEAT_ZKR))
 		csr_set(CSR_MSECCFG, MSECCFG_SSEED);
 	stateen_init();
+	/*
+	 * Control transfer records: none being made in M-mode, none left
+	 * from before, as out of reset. S-mode turns its own recording on.
+	 */
+	if (hart_has(HART_FEAT_SSCTR)) {
+		csr_write(CSR_MCTRCTL, 0);
+		if (hart_has(HART_FEAT_H))
+			csr_write(CSR_VSCTRCTL, 0);
+		csr_write(CSR_SCTRSTATUS, 0);
+		asm volatile(SCTRCLR_INSN ::: "memory");
+	}
+	if (hart_has(HART_FEAT_SSQOSID))
+		csr_write(CSR_SRMCFG, 0);
 	pmp_hart_init();
 	pmu_hart_init();
 	fwft_hart_init();

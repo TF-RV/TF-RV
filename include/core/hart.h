@@ -92,6 +92,8 @@ enum hart_feature {
 	/* control flow integrity: landing pads, shadow stacks (menvcfg) */
 	HART_FEAT_ZICFILP,
 	HART_FEAT_ZICFISS,
+	HART_FEAT_SSCTR, /* control transfer records, S-mode's to use */
+	HART_FEAT_SSQOSID, /* srmcfg: quality of service identifiers */
 	/* the local RAS interrupts of the AIA, <core/ras.h> */
 	HART_FEAT_RAS_IRQ,
 	HART_FEAT_COUNT,
