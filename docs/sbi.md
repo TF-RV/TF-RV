@@ -228,7 +228,9 @@ ran.
 ### Performance counters
 
 Hardware counter indices are the CSR offsets (0 = cycle, 2 = instret,
-3-31 = hpmcounterN; 1 does not exist), found by probing at boot. Which
+3-31 = hpmcounterN; 1 does not exist), found by probing at boot, as is
+the width of each hpmcounter (the bits of it that stick), which
+`counter_get_info` reports. Which
 events a programmable counter can count, and the mhpmevent value for each,
 comes from the `riscv,pmu` device tree node (`riscv,event-to-mhpmcounters`,
 `riscv,event-to-mhpmevent`, `riscv,raw-event-to-mhpmcounters`); without it

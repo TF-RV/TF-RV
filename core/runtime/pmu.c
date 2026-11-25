@@ -58,9 +58,12 @@ static unsigned int nr_ranges, nr_selects, nr_raw_events;
 /* Hardware counters that exist (bit 1, 'time', never does) and their width. */
 static uint32_t hw_counters;
 static bool have_inhibit;
-
-/* mcycle, minstret and mhpmcounterN are 64 bits wide on every XLEN. */
-#define HW_COUNTER_WIDTH 64
+/*
+ * mcycle and minstret are 64 bits wide on every XLEN; an mhpmcounter is
+ * as wide as the bits of it that stick, which is what counter_get_info
+ * reports and S-mode sizes its overflow arithmetic by.
+ */
+static uint8_t hw_width[PMU_HW_COUNTERS];
 
 #define SNAPSHOT_NONE (~UL(0))
 #define SNAPSHOT_SIZE UL(4096)
@@ -110,6 +113,18 @@ static unsigned int lowest_bit(unsigned long v)
 	unsigned int n = 0;
 
 	while (!(v & 1)) {
+		v >>= 1;
+		n++;
+	}
+	return n;
+}
+
+/* How many bits up to and including the highest one set: 0 for 0. */
+static unsigned int bit_width(unsigned long v)
+{
+	unsigned int n = 0;
+
+	while (v) {
 		v >>= 1;
 		n++;
 	}
@@ -1079,19 +1094,36 @@ void pmu_init(const void *fdt)
 	have_inhibit = csr_probe(CSR_MCOUNTINHIBIT, &val);
 	if (have_inhibit) {
 		hw_counters = BIT(0) | BIT(2);
+		hw_width[0] = 64;
+		hw_width[2] = 64;
 		/*
 		 * An unimplemented mhpmcounter is hardwired to zero; some
-		 * implementations (QEMU) trap instead.
+		 * implementations (QEMU) trap instead. One that is there keeps
+		 * the bits it has of all ones, and that many bits wide it is.
+		 * It counts nothing meanwhile: mhpmevent is zero.
 		 */
 		for (unsigned int n = 3; n < PMU_HW_COUNTERS; n++) {
+			unsigned long hi = 0;
+
 			val = 0;
 			writable = may_trap(({
-				mcounter_write(n, 1);
+				mcounter_write(n, ~UL(0));
 				val = mcounter_read(n);
+#if __RISCV_XLEN__ == 32
+				mcounterh_write(n, ~UL(0));
+				hi = mcounterh_read(n);
+				mcounterh_write(n, 0);
+#endif
 				mcounter_write(n, 0);
 			}));
-			if (writable && val)
+			if (writable && val) {
+				unsigned int width = bit_width(val);
+
+				if (hi)
+					width = 32 + bit_width(hi);
 				hw_counters |= (uint32_t)BIT(n);
+				hw_width[n] = (uint8_t)width;
+			}
 		}
 	}
 
@@ -1244,7 +1276,7 @@ long pmu_counter_info(unsigned long idx, unsigned long *info)
 	if (idx >= PMU_FW_FIRST)
 		*info = BIT(__RISCV_XLEN__ - 1);
 	else
-		*info = (0xc00 + idx) | SHIFT_UL(HW_COUNTER_WIDTH - 1, 12);
+		*info = (0xc00 + idx) | SHIFT_UL(hw_width[idx] - 1, 12);
 	return SBI_SUCCESS;
 }
 

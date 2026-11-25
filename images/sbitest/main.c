@@ -1330,9 +1330,15 @@ static void test_pmu(unsigned long fdt_addr)
 			if (fw_first == ~UL(0))
 				fw_first = i;
 		} else {
+			unsigned long info = (unsigned long)ret.value;
+			unsigned long width = ((info >> 12) & 0x3f) + 1;
+
 			hw++;
-			CHECK(((unsigned long)ret.value & 0xfff) == 0xc00 + i,
-			      "counter %lu: info %lx", i, ret.value);
+			CHECK((info & 0xfff) == 0xc00 + i,
+			      "counter %lu: info %lx", i, info);
+			/* cycle and instret: 64 bits; the rest as probed */
+			CHECK(i < 3 ? width == 64 : width >= 1 && width <= 64,
+			      "counter %lu: %lu bits wide", i, width);
 		}
 	}
 	printf("  %lu hardware, %lu firmware counters\n", hw, fw);
