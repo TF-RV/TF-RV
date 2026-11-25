@@ -6,6 +6,8 @@
 #ifndef PLATFORM_H
 #define PLATFORM_H
 
+#include <stdbool.h>
+
 /*
  * Interface every platform/<vendor>/<board>/ implements.
  */
@@ -25,5 +27,22 @@ int plat_fdt_prepare(void *fdt);
 
 /* Boot hart, after drivers and services are initialised. */
 void plat_init(void);
+
+/*
+ * Smrnmi, on a platform that selects PLATFORM_RNMI_VECTORS. Where a hart
+ * takes a resumable NMI, and an exception while one is being handled, is
+ * the implementation's to say: point them at 'nmi' and 'exc' on the calling
+ * hart, which may ask more than once. 0, or an error code when it cannot be
+ * done; NMIs are enabled either way, since with them disabled every
+ * exception in M-mode goes to that same vector.
+ */
+int plat_rnmi_install(void (*nmi)(void), void (*exc)(void));
+/*
+ * A resumable NMI on the calling hart, 'cause' being mncause, with the
+ * interrupted register file; true when dealt with. On the hart's M-mode
+ * stack, or below the interrupted M-mode code's: short and to the point.
+ */
+struct trap_regs;
+bool plat_rnmi(struct trap_regs *regs, unsigned long cause);
 
 #endif

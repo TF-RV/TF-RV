@@ -17,9 +17,12 @@
 #include <riscv/csr.h>
 #include <types_ext.h>
 
-/* Offsets used by trap_entry.S and switch.S. */
+/* Offsets used by trap_entry.S, switch.S and rnmi_entry.S. */
 #define HART_M_SP (0 * REGBYTES)
 #define HART_TMP (1 * REGBYTES)
+#define HART_RNMI_TMP (2 * REGBYTES)
+#define HART_RNMI_SP (3 * REGBYTES)
+#define HART_RNMI_MSCRATCH (4 * REGBYTES)
 
 #ifndef __ASSEMBLY__
 
@@ -33,6 +36,8 @@ struct domain;
 struct hart {
 	unsigned long m_sp; /* top of the M-mode stack */
 	unsigned long tmp; /* trap entry scratch slot */
+	/* the NMI entry's: a register, the interrupted sp, mscratch */
+	unsigned long rnmi_tmp, rnmi_sp, rnmi_mscratch;
 	unsigned long hartid;
 	/* position in the hart table, see <boot.h> */
 	unsigned int index;
@@ -92,6 +97,7 @@ enum hart_feature {
 	/* control flow integrity: landing pads, shadow stacks (menvcfg) */
 	HART_FEAT_ZICFILP,
 	HART_FEAT_ZICFISS,
+	HART_FEAT_SMRNMI, /* resumable NMIs: mnstatus and the rest */
 	HART_FEAT_SSCTR, /* control transfer records, S-mode's to use */
 	HART_FEAT_SSQOSID, /* srmcfg: quality of service identifiers */
 	/* the local RAS interrupts of the AIA, <core/ras.h> */
@@ -145,6 +151,8 @@ unsigned int hart_table_size(void);
 void hart_init(unsigned long hartid);
 /* Boot hart, once: probe the optional CSRs and extensions. */
 void hart_detect_features(void);
+/* Every hart, first: the resumable NMI entry (<core/rnmi.h>). */
+void rnmi_hart_init(void);
 bool hart_has(enum hart_feature feat);
 /* Every hart: delegation, counters, envcfg, PMP, interrupt enables. */
 void hart_runtime_init(void);

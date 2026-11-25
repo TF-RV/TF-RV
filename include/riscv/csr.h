@@ -47,6 +47,14 @@
 #define MSTATUSH_MPV BIT(7)
 #define MSTATUSH_MPELP BIT(9)
 #endif
+/* Smrnmi: resumable non-maskable interrupts */
+#define CSR_MNSCRATCH 0x740
+#define CSR_MNEPC 0x741
+#define CSR_MNCAUSE 0x742
+#define CSR_MNSTATUS 0x744
+#define MNSTATUS_NMIE BIT(3) /* clear out of reset, and while one is handled */
+#define MNSTATUS_MNPV BIT(7)
+#define MNSTATUS_MNPP_SHIFT 11
 /* Smdbltrp: M-mode disable trap. mstatus bit 42, mstatush bit 10. */
 #define MSTATUS_MDT_SHIFT 42
 #define MSTATUSH_MDT_SHIFT 10

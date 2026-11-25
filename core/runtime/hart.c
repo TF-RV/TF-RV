@@ -226,6 +226,10 @@ void hart_detect_features(void)
 {
 	unsigned long val = 0;
 
+	/* Before anything that traps on purpose: where such a trap goes. */
+	features[HART_FEAT_SMRNMI] = csr_probe(CSR_MNSTATUS, &val);
+	rnmi_hart_init();
+
 	features[HART_FEAT_H] = csr_read(misa) & MISA_EXT('H');
 	features[HART_FEAT_TIME_CSR] = csr_probe(CSR_TIME, &val);
 	features[HART_FEAT_MENVCFG] = csr_probe(CSR_MENVCFG, &val);
@@ -747,6 +751,8 @@ void hart_services_switch_in(bool fresh)
 void hart_runtime_init(void)
 {
 	unsigned long deleg = 0;
+
+	rnmi_hart_init();
 
 	/*
 	 * Exceptions S-mode handles itself. Illegal instructions and access

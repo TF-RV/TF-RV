@@ -51,6 +51,18 @@ _start:
 	.balign	4
 1:
 #endif
+	/*
+	 * Smrnmi: NMIE is clear out of reset, and while it is, an exception
+	 * taken in M-mode goes to the implementation's NMI exception vector
+	 * instead of mtvec. Set before the first trap taken on purpose; the
+	 * write traps where there is no such CSR, and that trap lands below.
+	 */
+	la	t0, 1f
+	csrw	mtvec, t0
+	li	t0, MNSTATUS_NMIE
+	csrs	CSR_MNSTATUS, t0
+	.balign	4
+1:
 	/* Machine mode, interrupts off, clean state. */
 	csrw	mip, zero
 	csrw	mstatus, zero

@@ -134,6 +134,13 @@ config RISCV_EXT_SSCOFPMF
 config RISCV_EXT_SVPBMT
 	bool "Svpbmt: page-based memory types"
 
+config PLATFORM_RNMI_VECTORS
+	bool
+	help
+	  Selected by a platform that implements plat_rnmi_install() and
+	  plat_rnmi() (<platform.h>): where a hart takes a resumable NMI
+	  (Smrnmi) is the implementation's to say, and the platform knows.
+
 config RISCV_PMP_COUNT
 	int "Number of PMP entries to use"
 	range 0 16

@@ -303,6 +303,19 @@ interrupted SPELP in the interrupted flags (bit 4), and completion undoes
 both. A domain switch keeps it with the domain. The next stage starts
 without one expected. Not run either: QEMU 8.2 has no Zicfilp.
 
+**Resumable NMIs.** With Smrnmi, `mnstatus.NMIE` is clear out of reset,
+and while it is, an exception taken in M-mode goes to the implementation's
+NMI exception vector rather than mtvec; the entry code sets it before the
+first trap the firmware takes on purpose. Where the hart takes an NMI is
+implementation-defined, so a platform that knows says so: it selects
+`PLATFORM_RNMI_VECTORS` and points the two vectors at the firmware's NMI
+entry and its trap entry (`plat_rnmi_install()`). The NMI entry saves the
+interrupted register file on the hart's M-mode stack, or below the
+interrupted M-mode code's frame, with mnepc and mnstatus in the frame's
+epc and status slots, and hands it to `plat_rnmi()`; one the platform does
+not take is fatal. Where no platform says where the vectors are, an NMI
+goes wherever the implementation sends it. QEMU 8.2 has no Smrnmi.
+
 ### Debug triggers
 
 The Sdtrig CSRs are M-mode only; DBTR programs them on S-mode's behalf.

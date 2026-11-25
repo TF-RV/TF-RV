@@ -77,6 +77,11 @@ struct trap_info {
 };
 
 void trap_handler(struct trap_regs *regs);
+/* The entries themselves (trap_entry.S, rnmi_entry.S), for the vectors. */
+void _trap_entry(void);
+void _rnmi_entry(void);
+/* From rnmi_entry.S, with the interrupted register file. */
+void rnmi_handler(struct trap_regs *regs);
 /*
  * Leave M-mode as the return from a trap with register file 'frame' would,
  * without having taken one. 'frame' is not on the M-mode stack.
