@@ -570,12 +570,82 @@ static void context_restore(struct domain_context *ctx, bool fresh)
 	hart_services_switch_in(fresh);
 }
 
+static bool caller_waits(const struct domain_context *ctx)
+{
+	return ctx->caller && ctx->caller->state == CONTEXT_CALLING;
+}
+
+/*
+ * ---- a visited domain is told when the hart is wanted back ----------------
+ *
+ * SSIP of the visited domain, raised by the firmware: on which harts.
+ */
+static bool yield_raised[CONFIG_PLATFORM_HART_COUNT];
+
+void domain_yield_ssip(const struct domain *dom)
+{
+	domain_by_index(dom->index)->yield_ssip = true;
+	timer_watch_handler(domain_yield_check);
+}
+
+void domain_yield_own_ssip(void)
+{
+	yield_raised[this_hart_index()] = false;
+}
+
+/*
+ * Only this hart moves its contexts, and it is here: no lock. What other
+ * harts change under it, the caller's IPI flag, only ever makes it due.
+ */
+void domain_yield_check(void)
+{
+	unsigned int self = this_hart_index();
+	const struct domain_context *cur = context_of(this_domain(), self);
+	const struct domain_context *caller = cur->caller;
+
+	if (!this_domain()->yield_ssip || !caller_waits(cur))
+		return;
+	if (!((caller->sie & MIP_SSIP) && caller->ipi) &&
+	    !((caller->sie & MIP_STIP) && timer_now() >= caller->timer))
+		return;
+	/* Pending already: the domain looks, and that is all this is for. */
+	if (csr_read(mip) & MIP_SSIP)
+		return;
+	yield_raised[self] = true;
+	csr_set(mip, MIP_SSIP);
+}
+
+/* The hart has just come to 'ctx': watch what it left, if it is to go back. */
+static void yield_arm(const struct domain_context *ctx)
+{
+	if (!domain_of(ctx)->yield_ssip || !caller_waits(ctx))
+		return;
+	if (ctx->caller->sie & MIP_STIP)
+		timer_watch_set(ctx->caller->timer);
+	domain_yield_check();
+}
+
+/* The hart leaves its context: what was raised for the visit goes with it. */
+static void yield_disarm(void)
+{
+	unsigned int self = this_hart_index();
+
+	if (!this_domain()->yield_ssip)
+		return;
+	timer_watch_set(~ULL(0));
+	if (yield_raised[self])
+		csr_clear(mip, MIP_SSIP);
+	yield_raised[self] = false;
+}
+
 static void context_park(struct domain_context *ctx, enum context_state state,
 			 const struct trap_regs *regs, bool quiet)
 {
 	struct hart *h = this_hart();
-	unsigned long pending = atomic_swap_ulong(&h->ipi_pending, 0);
+	unsigned long pending = 0;
 
+	yield_disarm();
+	pending = atomic_swap_ulong(&h->ipi_pending, 0);
 	/*
 	 * An S-mode IPI posted for this hart and not taken yet is the
 	 * context's that is left, not the one that comes: pending there, as
@@ -672,16 +742,12 @@ static void context_switch(struct domain_context *to, struct trap_regs *regs,
 	}
 	to->quiet = false;
 	context_restore(to, fresh);
+	yield_arm(to);
 	/* A message this context sent through the switch: what came of it. */
 	if (!fresh)
 		mpxy_context_resumed(&to->regs);
 	if (regs)
 		*regs = to->regs;
-}
-
-static bool caller_waits(const struct domain_context *ctx)
-{
-	return ctx->caller && ctx->caller->state == CONTEXT_CALLING;
 }
 
 static long enter(struct trap_regs *regs, struct domain *target,
@@ -870,8 +936,13 @@ void domain_ipi_send(unsigned long hmask, unsigned long hbase)
 			    state == SBI_HSM_STATE_SUSPENDED)
 				ipi_send(i, IPI_EVENT_SMODE);
 		} else if (context_of(dom, i)->state != CONTEXT_NONE) {
-			/* Away: it finds the interrupt when it is back. */
+			/*
+			 * Away: it finds the interrupt when it is back, and
+			 * where it is may want to know that it is wanted.
+			 */
 			context_of(dom, i)->ipi = true;
+			if (h->domain->yield_ssip)
+				ipi_send(i, IPI_EVENT_YIELD);
 		}
 	}
 	spin_unlock(&domain_lock);

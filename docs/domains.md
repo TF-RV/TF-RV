@@ -164,7 +164,24 @@ address translation caches are flushed.
 
 While a hart is away, the domain it left sees it as started. An IPI for it
 is kept and delivered when it is back; remote fences skip it (it flushes on
-the way back anyway).
+the way back anyway). Its timer does not fire over there either: the
+deadline is the context's, and is due when the hart is back.
+
+That leaves the domain the hart visits to decide for how long, which an
+operating system whose hart is in a trusted environment for a long
+operation notices: no tick, no answer to the other harts' IPIs. A domain
+that takes requests from others can ask to be told instead, with
+`riscv,yield-ssip` in its bridge node ([sbi.md](sbi.md)): while a hart
+visits it, its supervisor software interrupt is raised when the context
+the hart left has an interrupt due that it has enabled in `sie`, its timer
+at the deadline or an IPI. That is the cue to give the hart back, the way
+a trusted OS does for what it calls a foreign interrupt; the hart's owner
+takes its interrupt and comes again. The firmware takes the interrupt down
+when the hart leaves, so nothing stays pending for the domain to clear;
+it stays only if an IPI of the domain's own came meanwhile. External
+interrupts need none of this where the interrupt controller raises them
+for the hart whoever runs on it. A domain that sets its own `sip.SSIP`
+should not ask for it: what it set while a cue was up goes with the cue.
 
 The state of the SBI services moves with the hart as well. The software
 side is simply kept per domain and hart (`domain_hart_alloc()`, `this_domain_key()`);

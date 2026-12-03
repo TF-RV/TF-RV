@@ -808,8 +808,15 @@ static int bridge_probe(const void *fdt, int node)
 	if (!slots)
 		slots = domain_hart_alloc(sizeof(*slots));
 	requests_init();
-	pr_info("mpxy: channel %x, bridge to domain %s\n", c->ch.id,
-		c->owner->name);
+	/*
+	 * A hart that brings a request is wanted back when the domain it
+	 * left has an interrupt: the bridge's domain is told, if it asks.
+	 */
+	if (fdt_getprop(fdt, node, "riscv,yield-ssip", NULL))
+		domain_yield_ssip(c->owner);
+	pr_info("mpxy: channel %x, bridge to domain %s%s\n", c->ch.id,
+		c->owner->name,
+		c->owner->yield_ssip ? ", told by SSIP to yield" : "");
 
 	fdt_for_each_subnode(child, fdt, node) {
 		const char *name = fdt_get_name(fdt, child, NULL);

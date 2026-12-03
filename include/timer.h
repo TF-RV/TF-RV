@@ -56,6 +56,14 @@ void timer_smode_set(uint64_t when);
 uint64_t timer_smode_get(void);
 void timer_smode_restore(uint64_t when);
 /* M-mode timer interrupt: turn it into a pending S-mode timer interrupt. */
+/*
+ * A deadline of the firmware's own on the calling hart, next to S-mode's:
+ * the handler is called on that hart, in the timer interrupt, once it has
+ * passed. All ones: none. One user, the domains (<domain.h>).
+ */
+void timer_watch_handler(void (*fn)(void));
+void timer_watch_set(uint64_t when);
+
 void timer_process(void);
 
 #endif

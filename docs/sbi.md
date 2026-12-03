@@ -546,7 +546,11 @@ complete, booted first on the shared hart. A request whose target gives
 the hart back without completing it is `RPMI_ERR_IO`; one from a hart that
 cannot go to the target (not a hart of that domain, or a hart the domain
 has yet to be started on) takes the queue, for a hart of the target's own
-to serve. There is no time limit on a request that travels with the hart:
+to serve. With `riscv,yield-ssip` in the bridge node, the bridge's domain
+is told by its supervisor software interrupt when a hart that came with a
+request is wanted back, because the domain it left has a timer or an IPI
+due ([domains.md](domains.md)): a request that takes long need not hold
+up the hart's owner. There is no time limit on a request that travels with the hart:
 the hart is not there to wait. The moves are made by the SBI call once
 the channel operation is done and the shared memory let go of
 (`mpxy_switch_pending()`), and the answer is written when the context

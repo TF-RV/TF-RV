@@ -59,10 +59,37 @@ void timer_udelay(uint64_t us)
 
 /* Without Sstc: what S-mode asked for last, for whoever wants it back. */
 static uint64_t deadline[CONFIG_PLATFORM_HART_COUNT];
+/* ... and whether it has passed: STIP is set, the event is not due again. */
+static bool fired[CONFIG_PLATFORM_HART_COUNT];
+/* A deadline the firmware watches for itself, all ones: none. */
+static uint64_t watch[CONFIG_PLATFORM_HART_COUNT];
+static void (*watch_fn)(void);
+
+/*
+ * The M-mode compare register serves the earlier of the two: S-mode's
+ * deadline where there is no Sstc for it, and the firmware's own.
+ */
+static void program(void)
+{
+	unsigned int self = this_hart_index();
+	uint64_t when = watch[self];
+
+	if (!hart_has(HART_FEAT_SSTC) && !fired[self])
+		when = MIN(when, deadline[self]);
+	if (when == ~ULL(0) && (hart_has(HART_FEAT_SSTC) || fired[self])) {
+		/* MTIP may stay asserted: nothing is waited for. */
+		csr_clear(mie, MIP_MTIP);
+		return;
+	}
+	timer->set_event(when);
+	csr_set(mie, MIP_MTIP);
+}
 
 void timer_hart_init(void)
 {
 	deadline[this_hart_index()] = ~ULL(0);
+	fired[this_hart_index()] = false;
+	watch[this_hart_index()] = ~ULL(0);
 	csr_clear(mie, MIP_MTIP);
 	if (timer)
 		timer->stop_event();
@@ -100,15 +127,43 @@ void timer_smode_restore(uint64_t when)
 	if (!timer)
 		return;
 	deadline[this_hart_index()] = when;
+	fired[this_hart_index()] = false;
 	/* A new deadline retires the pending interrupt of the previous one. */
 	csr_clear(mip, MIP_STIP);
-	timer->set_event(when);
-	csr_set(mie, MIP_MTIP);
+	program();
+}
+
+void timer_watch_handler(void (*fn)(void))
+{
+	watch_fn = fn;
+}
+
+void timer_watch_set(uint64_t when)
+{
+	if (!timer)
+		return;
+	watch[this_hart_index()] = when;
+	program();
 }
 
 void timer_process(void)
 {
-	/* MTIP stays asserted until S-mode sets a new deadline: mask it. */
-	csr_clear(mie, MIP_MTIP);
-	csr_set(mip, MIP_STIP);
+	unsigned int self = this_hart_index();
+	uint64_t now = timer_now();
+
+	/*
+	 * S-mode's deadline, without Sstc: MTIP stays asserted until it sets
+	 * a new one, so the event is not asked for again.
+	 */
+	if (!hart_has(HART_FEAT_SSTC) && !fired[self] &&
+	    now >= deadline[self]) {
+		fired[self] = true;
+		csr_set(mip, MIP_STIP);
+	}
+	if (now >= watch[self]) {
+		watch[self] = ~ULL(0);
+		if (watch_fn)
+			watch_fn();
+	}
+	program();
 }

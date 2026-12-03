@@ -421,6 +421,9 @@ static int add_bridge(void *fdt, uint32_t target, uint32_t source,
 	if (!rc)
 		rc = fdt_setprop_u32(fdt, bridge, "riscv,sbi-mpxy-channel-id",
 				     DOM_CHANNEL_BRIDGE);
+	/* "trusted" is told when a hart that visits it is wanted back. */
+	if (!rc)
+		rc = fdt_setprop_empty(fdt, bridge, "riscv,yield-ssip");
 	node = rc ? rc : fdt_add_subnode(fdt, bridge, "source0");
 	if (node < 0)
 		return node;

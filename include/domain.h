@@ -99,6 +99,8 @@ struct domain {
 	bool next_arg1_given;
 	bool reset_allowed;
 	bool suspend_allowed;
+	/* Told with SSIP when a hart that visits it is wanted back. */
+	bool yield_ssip;
 	/*
 	 * Bit per domain, by index: the ones that may have a hart enter this
 	 * one.
@@ -272,6 +274,24 @@ void domain_stop_self(struct trap_regs *regs);
  */
 void domain_ipi_send(unsigned long hmask, unsigned long hbase);
 
+/*
+ * A hart that visits a domain (it was entered there, and is to go back) is
+ * out of reach for the domain it left: that one's interrupts wait until the
+ * hart is back. A domain that takes requests from others can ask to be told
+ * instead: from domain_yield_ssip() on, the supervisor software interrupt is
+ * raised for a hart that visits it when the context the hart left has an
+ * interrupt it enabled, the timer's at its deadline or an IPI. That is the
+ * visited domain's cue to give the hart back; the interrupt is taken down
+ * when the hart leaves, and is the domain's own again only if an IPI of its
+ * own came meanwhile. A domain that sets its SSIP itself does not ask for
+ * this.
+ */
+void domain_yield_ssip(const struct domain *dom);
+/* On the calling hart: raise it, if that is so now. */
+void domain_yield_check(void);
+/* An S-mode IPI of the domain's own is being raised on the calling hart. */
+void domain_yield_own_ssip(void);
+
 #else /* !CONFIG_DOMAINS */
 
 struct domain;
@@ -333,6 +353,10 @@ static inline bool domain_stop_pending_on(unsigned int index)
 }
 
 static inline void domain_stop_self(struct trap_regs *regs)
+{
+}
+
+static inline void domain_yield_own_ssip(void)
 {
 }
 

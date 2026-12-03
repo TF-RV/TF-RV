@@ -676,6 +676,21 @@ static unsigned long bridge_serve(unsigned long hartid, unsigned long count)
 	return served | flags;
 }
 
+/*
+ * The hart is here on a visit: is this domain told that it is wanted back?
+ */
+static unsigned long yield_wait(unsigned long ticks)
+{
+	unsigned long seen = csr_read(sip) & BIT(IRQ_S_SOFT) ? BIT(0) : 0;
+	uint64_t until = time_now() + ticks;
+
+	while (time_now() < until && !(csr_read(sip) & BIT(IRQ_S_SOFT)))
+		;
+	if (csr_read(sip) & BIT(IRQ_S_SOFT))
+		seen |= BIT(1);
+	return seen;
+}
+
 /* Exit with 'value', and again with the answer to every command that comes. */
 static void __noreturn trusted_serve(unsigned long hartid, unsigned long value)
 {
@@ -741,6 +756,9 @@ static void __noreturn trusted_serve(unsigned long hartid, unsigned long value)
 			break;
 		case TCMD_SIGNAL_RETRIEVE:
 			value = signal_retrieve(hartid);
+			break;
+		case TCMD_YIELD:
+			value = yield_wait(param);
 			break;
 		case TCMD_WAIT:
 			WRITE_ONCE(DOM_SHARED->waiting, hartid + 1);

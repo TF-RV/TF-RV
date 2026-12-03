@@ -22,6 +22,8 @@ enum ipi_event {
 	IPI_EVENT_SSE,
 	/* the regions of the hart's domain changed: program the PMP again */
 	IPI_EVENT_PMP,
+	/* the context the hart is to go back to has an interrupt: see if so */
+	IPI_EVENT_YIELD,
 	IPI_EVENT_COUNT,
 };
 

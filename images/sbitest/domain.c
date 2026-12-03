@@ -67,6 +67,69 @@ static bool beating(void)
 	return WAIT_FOR(READ_ONCE(DOM_SHARED->beat) != beat);
 }
 
+/*
+ * The trusted domain asked to be told ("riscv,yield-ssip" on its bridge):
+ * its SSIP is raised when an interrupt this side enabled is due while the
+ * hart is over there, the timer's here, and only then. Nothing of it stays,
+ * there or here.
+ */
+#ifndef SSTATUS_SIE
+#define SSTATUS_SIE BIT(1)
+#endif
+
+static void test_yield(void)
+{
+	unsigned long sie = csr_read(sie), sstatus = csr_read(sstatus);
+	unsigned long wait = 50 * TICKS_SHORT;
+	struct sbiret ret = {};
+
+	/* Pending is what is looked at: no interrupt is to be taken. */
+	csr_clear(sstatus, SSTATUS_SIE);
+	csr_clear(sip, BIT(IRQ_S_SOFT));
+
+	sbi_set_timer(~ULL(0));
+	csr_set(sie, BIT(IRQ_S_TIMER));
+	ret = enter(TCMD(TCMD_YIELD, TICKS_SHORT));
+	CHECK(!ret.error && ret.value == 0,
+	      "the trusted domain was told to yield for nothing: %ld %lx",
+	      ret.error, ret.value);
+
+	sbi_set_timer(now() + TICKS_SHORT);
+	ret = enter(TCMD(TCMD_YIELD, wait));
+	CHECK(!ret.error && ret.value == BIT(1),
+	      "the trusted domain was not told of the timer here: %ld %lx",
+	      ret.error, ret.value);
+	CHECK(csr_read(sip) & BIT(IRQ_S_TIMER),
+	      "the timer that was told of is not pending here");
+	CHECK(!(csr_read(sip) & BIT(IRQ_S_SOFT)),
+	      "the trusted domain's cue to yield is pending here");
+
+	/* Still due: told as soon as the hart is there. */
+	ret = enter(TCMD(TCMD_YIELD, TICKS_SHORT));
+	CHECK(!ret.error && ret.value == (BIT(0) | BIT(1)),
+	      "a timer that is due on entry: %ld %lx", ret.error, ret.value);
+
+	/* Not an interrupt here while it is not enabled here. */
+	csr_clear(sie, BIT(IRQ_S_TIMER));
+	ret = enter(TCMD(TCMD_YIELD, TICKS_SHORT));
+	CHECK(!ret.error && ret.value == 0,
+	      "told of a timer that is masked here: %ld %lx", ret.error,
+	      ret.value);
+
+	/* And nothing left over there once there is no reason. */
+	csr_set(sie, BIT(IRQ_S_TIMER));
+	sbi_set_timer(~ULL(0));
+	ret = enter(TCMD(TCMD_YIELD, TICKS_SHORT));
+	CHECK(!ret.error && ret.value == 0,
+	      "the cue to yield outlived its reason: %ld %lx", ret.error,
+	      ret.value);
+
+	csr_write(sie, sie);
+	if (sstatus & SSTATUS_SIE)
+		csr_set(sstatus, SSTATUS_SIE);
+	printf("  yield: told by SSIP\n");
+}
+
 static void test_trusted(void)
 {
 	unsigned long regs[14] = {}, units = 0;
@@ -170,6 +233,7 @@ static void test_trusted(void)
 	CHECK(WAIT_FOR(csr_read(sip) & BIT(IRQ_S_TIMER)),
 	      "the timer did not survive a domain call");
 	sbi_set_timer(~ULL(0));
+	test_yield();
 }
 
 /*

@@ -95,9 +95,13 @@ void ipi_process(void)
 #ifdef CONFIG_DOMAINS
 	if (pending & BIT(IPI_EVENT_PMP))
 		domain_pmp_ipi();
+	if (pending & BIT(IPI_EVENT_YIELD))
+		domain_yield_check();
 #endif
 	if (pending & BIT(IPI_EVENT_SMODE)) {
 		pmu_fw_event(SBI_PMU_FW_IPI_RECEIVED);
+		/* The domain's own from here on, whoever raised it first. */
+		domain_yield_own_ssip();
 		csr_set(mip, MIP_SSIP);
 	}
 }

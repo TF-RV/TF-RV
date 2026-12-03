@@ -147,6 +147,12 @@ struct dom_shared {
  */
 #define TCMD_SIGNAL_RAISE 17
 #define TCMD_SIGNAL_RETRIEVE 18
+/*
+ * "riscv,yield-ssip": wait param timer ticks at most for the supervisor
+ * software interrupt to be pending. Bit 0: it was when the hart came, bit 1:
+ * it is in the end.
+ */
+#define TCMD_YIELD 19
 
 /*
  * A hypervisor's CSRs (harts with the H extension): some of HS-level and
