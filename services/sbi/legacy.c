@@ -58,6 +58,10 @@ static struct service_ret sbi_legacy_ecall(unsigned long eid, unsigned long fid,
 {
 	struct rfence_req req = { .start = regs->a1, .size = regs->a2 };
 	struct hartmask targets = {};
+#ifdef CONFIG_DOMAINS
+	struct trap_info fault = {};
+	unsigned long hmask = 0;
+#endif
 	uint64_t when = 0;
 	int c = 0;
 
@@ -81,7 +85,15 @@ static struct service_ret sbi_legacy_ecall(unsigned long eid, unsigned long fid,
 	case SBI_EXT_LEGACY_SEND_IPI:
 		if (!legacy_hartmask(regs, regs->a0, &targets))
 			break;
+#ifdef CONFIG_DOMAINS
+		/* Bit n is hart id n; no mask is every hart. */
+		if (regs->a0)
+			unpriv_read(regs, regs->a0, sizeof(hmask), &hmask,
+				    &fault);
+		domain_ipi_send(hmask, regs->a0 ? 0 : ~UL(0));
+#else
 		ipi_send_mask(&targets, IPI_EVENT_SMODE);
+#endif
 		return sbi_ok(0);
 	case SBI_EXT_LEGACY_RFENCE_I:
 	case SBI_EXT_LEGACY_SFENCE_VMA:

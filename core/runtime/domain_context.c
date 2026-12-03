@@ -574,6 +574,18 @@ static void context_park(struct domain_context *ctx, enum context_state state,
 			 const struct trap_regs *regs, bool quiet)
 {
 	struct hart *h = this_hart();
+	unsigned long pending = atomic_swap_ulong(&h->ipi_pending, 0);
+
+	/*
+	 * An S-mode IPI posted for this hart and not taken yet is the
+	 * context's that is left, not the one that comes: pending there, as
+	 * if it had been taken before the hart left.
+	 */
+	if (pending & BIT(IPI_EVENT_SMODE))
+		csr_set(mip, MIP_SSIP);
+	pending &= ~BIT(IPI_EVENT_SMODE);
+	if (pending)
+		atomic_or_ulong(&h->ipi_pending, pending);
 
 	context_save(ctx, regs);
 	ctx->state = state;
@@ -831,17 +843,37 @@ void domain_context_started(void)
 		domain_stop_self(NULL);
 }
 
-void domain_ipi_parked(unsigned int index)
+void domain_ipi_send(unsigned long hmask, unsigned long hbase)
 {
-	struct hart *h = hart_by_index(index);
 	struct domain *dom = this_domain();
 
+	/*
+	 * Where each hart is cannot change under the lock: no interrupt is
+	 * raised on a hart that is on its way to another domain, and none is
+	 * left out for a hart on its way back.
+	 */
 	spin_lock(&domain_lock);
-	if (h->domain == dom)
-		/* back in the meantime */
-		ipi_send(index, IPI_EVENT_SMODE);
-	else if (context_of(dom, index)->state != CONTEXT_NONE)
-		context_of(dom, index)->ipi = true;
+	for (unsigned int i = 0; hart_by_index(i); i++) {
+		struct hart *h = hart_by_index(i);
+		unsigned long id = hart_id_of(i), state = 0;
+
+		if (!hart_index_valid(i))
+			continue;
+		if (hbase != ~UL(0) &&
+		    (id < hbase || id - hbase >= BITS_PER_LONG ||
+		     !((hmask >> (id - hbase)) & 1)))
+			continue;
+		if (h->domain == dom) {
+			/* Here: interrupted now, if it runs or sleeps. */
+			state = atomic_load_ulong(&h->hsm_state);
+			if (state == SBI_HSM_STATE_STARTED ||
+			    state == SBI_HSM_STATE_SUSPENDED)
+				ipi_send(i, IPI_EVENT_SMODE);
+		} else if (context_of(dom, i)->state != CONTEXT_NONE) {
+			/* Away: it finds the interrupt when it is back. */
+			context_of(dom, i)->ipi = true;
+		}
+	}
 	spin_unlock(&domain_lock);
 }
 

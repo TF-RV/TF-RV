@@ -263,9 +263,14 @@ bool domain_stop_pending_on(unsigned int index);
  */
 void domain_stop_self(struct trap_regs *regs);
 /*
- * An S-mode IPI for a hart of the calling domain that is away: it waits there.
+ * An S-mode IPI for the harts of the calling domain that (hmask, hbase)
+ * name the SBI way, all of them with hbase all ones: a hart that runs the
+ * domain is interrupted, one that is away in another domain finds the
+ * interrupt when it is back. It is never raised where the hart is visiting:
+ * that domain did not ask for it, and may have no way to clear it. Harts
+ * that are stopped, or not the domain's, are left alone.
  */
-void domain_ipi_parked(unsigned int index);
+void domain_ipi_send(unsigned long hmask, unsigned long hbase);
 
 #else /* !CONFIG_DOMAINS */
 
@@ -328,10 +333,6 @@ static inline bool domain_stop_pending_on(unsigned int index)
 }
 
 static inline void domain_stop_self(struct trap_regs *regs)
-{
-}
-
-static inline void domain_ipi_parked(unsigned int index)
 {
 }
 
