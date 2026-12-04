@@ -49,7 +49,8 @@
  * keeps per domain and hart, the target finds it as its current message,
  * and completing it brings the hart back with the response. A bridge's
  * target that asks for a message when there is none gives the hart back
- * as well, to whoever entered it, or for a source domain to boot on it;
+ * as well, to whoever entered it, or for a source domain to have it (booted
+ * on its boot hart, stopped on any other for the domain to start it);
  * its RETRIEVE is run again when the hart returns, and then has a message.
  * Only where the hart has nowhere to go is the answer RPMI_ERR_NO_DATA, or
  * the wait, with "riscv,retrieve-waits". A

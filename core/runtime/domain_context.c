@@ -842,16 +842,17 @@ static long leave(struct trap_regs *regs, unsigned long value, bool quiet,
 		to = cur->caller;
 	} else if (quiet) {
 		/*
-		 * No one to go back to: 'first' gets its boot, if it is due one
-		 * here.
+		 * No one to go back to: 'first' gets the hart, if it has not
+		 * had it yet. Its boot, where this is its boot hart; any
+		 * other hart stops there, for the domain to start it.
 		 */
 		if (first && first != this_domain() &&
-		    first->boot_hart == (int)self &&
 		    hartmask_test(&first->possible, self) &&
 		    !atomic_load_ulong(&first->stopping) &&
 		    context_of(first, self)->state == CONTEXT_NONE &&
-		    domain_range_ok(first, first->next_addr, 4,
-				    DOMAIN_PERM_SU_X))
+		    (first->boot_hart != (int)self ||
+		     domain_range_ok(first, first->next_addr, 4,
+				     DOMAIN_PERM_SU_X)))
 			to = context_of(first, self);
 		if (to)
 			to->caller = NULL;

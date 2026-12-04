@@ -538,9 +538,11 @@ slot the firmware keeps per source domain and hart. The target finds it as
 its current message, and `REQFWD_COMPLETE_CURRENT_MESSAGE` brings the hart
 back with the response; the target's call returns the next time the hart
 comes. A target that asks for a message when there is none gives the hart
-up as well, to the context that entered it, or, while the machine boots,
-for a source domain to boot on it; its `RETRIEVE` is made again when the
-hart is back, and then has a message. Only a hart with nowhere to go gets
+up as well, to the context that entered it, or to a source domain that has
+not had the hart yet: its boot, on its boot hart, and any other hart
+stopped there for that domain to start, as a hart that comes to a domain
+does; its `RETRIEVE` is made again when the hart is back, and then has a
+message. Only a hart with nowhere to go gets
 `RPMI_ERR_NO_DATA`. So a target can be as simple as a loop of retrieve and
 complete, booted first on the shared hart. A request whose target gives
 the hart back without completing it is `RPMI_ERR_IO`; one from a hart that
