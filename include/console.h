@@ -18,7 +18,10 @@ void console_register(const struct console_ops *ops);
 /* Text output: '\n' goes out as "\r\n". */
 void console_putc(char c);
 void console_puts(const char *s);
-/* Raw bytes, untranslated. */
+/*
+ * What S-mode writes: bytes as they are, but for a line feed without a
+ * carriage return before it, which gets one.
+ */
 void console_write(const char *buf, size_t len);
 /* Non-blocking: -1 / a short count when nothing (more) is pending. */
 int console_getc(void);

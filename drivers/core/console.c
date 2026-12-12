@@ -48,6 +48,9 @@ void console_puts(const char *s)
 	spin_unlock(&console_lock);
 }
 
+/* The last character S-mode wrote; under the console lock. */
+static char smode_last;
+
 void console_write(const char *buf, size_t len)
 {
 	if (!console)
@@ -60,8 +63,18 @@ void console_write(const char *buf, size_t len)
 		size_t n = MIN(len, (size_t)128);
 
 		spin_lock(&console_lock);
-		for (len -= n; n--;)
-			console->putc(*buf++);
+		for (len -= n; n--; buf++) {
+			/*
+			 * A line feed alone leaves a terminal in the column
+			 * it was in, and supervisors send it alone (Linux'
+			 * early console does): it gets its carriage return,
+			 * unless the sender has just sent one.
+			 */
+			if (*buf == '\n' && smode_last != '\r')
+				console->putc('\r');
+			console->putc(*buf);
+			smode_last = *buf;
+		}
 		spin_unlock(&console_lock);
 	}
 }
