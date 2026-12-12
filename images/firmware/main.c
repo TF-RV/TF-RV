@@ -76,7 +76,7 @@ static void print_features(void)
  */
 static void print_insecure(void)
 {
-#if defined(CONFIG_RPMI) && !defined(CONFIG_RPMI_SHMEM_PROTECT)
+#if defined(CONFIG_RPMI_SHMEM) && !defined(CONFIG_RPMI_SHMEM_PROTECT)
 	pr_warn("INSECURE: S-mode can write the RPMI queues, and play the PuC\n");
 #endif
 #if defined(CONFIG_IRQCHIP_IMSIC) && !defined(CONFIG_IRQCHIP_IMSIC_PROTECT)
