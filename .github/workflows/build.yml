@@ -82,6 +82,25 @@ jobs:
         if: matrix.defconfig == 'generic_rv64_defconfig'
         run: MAKEARGS="LD=riscv64-linux-gnu-ld QEMU_MACHINE=sifive_u" sh scripts/boot-test.sh build
 
+  # The CVA6 APU's firmware on QEMU virt: the devices are at the same
+  # addresses, the hart is without Sstc and the firmware held to the 8 PMP
+  # entries of the core.
+  cva6:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install toolchains and QEMU
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-riscv64-unknown-elf binutils-riscv64-linux-gnu qemu-system-misc
+          pip install kconfiglib
+      - name: Configure
+        run: make cv64a6_genesys2_defconfig
+      - name: Build
+        run: make -j"$(nproc)" W=1 LD=riscv64-linux-gnu-ld
+      - name: Boot test
+        run: MAKEARGS="LD=riscv64-linux-gnu-ld" sh scripts/boot-test.sh build
+
   checkpatch:
     runs-on: ubuntu-24.04
     steps:

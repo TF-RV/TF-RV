@@ -1,0 +1,74 @@
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, The RISC-V Trusted Firmware contributors
+
+#
+# The APU only exists as an FPGA design: what is here is the one of CVA6
+# release v5.3.0 (corev_apu/fpga), with the cv64a6 or the cv32a6 core, as
+# built for the Digilent Genesys 2.
+
+if PLAT_OPENHWGROUP_CVA6_APU
+
+config PLATFORM_DIR
+	default "openhwgroup/cva6-apu"
+
+config PLATFORM_NAME
+	default "OpenHW Group CVA6 APU v5.3.0"
+
+# One core in the APU.
+config PLATFORM_HART_COUNT
+	default 1
+
+# The CLINT's mtime counts at half the 50 MHz core clock.
+config PLATFORM_TIMEBASE_FREQUENCY
+	default 25000000
+
+# U-Boot SPL sits at the start of RAM and loads the firmware 1 MiB into
+# it, with U-Boot proper at 4 MiB and its first stack right below that.
+# The firmware's memory is one NAPOT entry, a power of two its address is
+# a multiple of: 1 MiB.
+config PLATFORM_FW_START
+	default 0x80100000
+
+config PLATFORM_FW_SIZE
+	default 0x100000
+
+config FIRMWARE_NEXT_STAGE_ADDR
+	default 0x80400000
+
+# What the cores have (CVA6ConfigNrPMPEntries): 8 entries the cv64a6
+# (cv64a6_imafdc_sv39_config_pkg.sv), none the cv32a6 of the FPGA build
+# (cv32a6_ima_sv32_fpga_config_pkg.sv), which only runs the firmware with
+# INSECURE_NO_PMP. The entries are counted at boot; this holds the
+# firmware to as many where it has more, on a simulator.
+config RISCV_PMP_COUNT
+	default 0 if RISCV_RV32I
+	default 8
+
+# Defaults for symbols owned by drivers, for a boot without a device tree.
+# The 16550 has 32-bit registers, 4 bytes apart.
+config SERIAL_UART8250_BASE
+	default 0x10000000
+
+config SERIAL_UART8250_CLOCK
+	default 50000000
+
+config SERIAL_UART8250_REG_SHIFT
+	default 2
+
+config SERIAL_UART8250_REG_WIDTH
+	default 4
+
+# CLINT at 0x2000000: MSWI, then MTIMER (mtimecmp +0x4000, mtime +0xbff8).
+config IPI_ACLINT_MSWI_ADDR
+	default 0x2000000
+
+config TIMER_ACLINT_MTIMER_MTIMECMP_ADDR
+	default 0x2004000
+
+config TIMER_ACLINT_MTIMER_MTIME_ADDR
+	default 0x200bff8
+
+config SBI_SUSP
+	default y
+
+endif

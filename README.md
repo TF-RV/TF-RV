@@ -17,6 +17,7 @@ all of it on every build. Linux boots on it (SMP, CPU hotplug, suspend to
 RAM, reboot/poweroff): `make run QEMU_KERNEL=<Image>`.
 The map: [docs/architecture.md](docs/architecture.md).
 How it is started, and told where the next stage is: [docs/boot.md](docs/boot.md).
+On the OpenHW Group CVA6 APU: [docs/cva6-apu.md](docs/cva6-apu.md).
 What is implemented and what is next: [docs/sbi.md](docs/sbi.md).
 What it protects, from whom, and what it does not: [docs/threat-model.md](docs/threat-model.md).
 How the code is written: [docs/coding-style.md](docs/coding-style.md).
@@ -28,7 +29,8 @@ All of it, as a site: https://riscv-trusted-firmware.readthedocs.io.
 ```
 pip install kconfiglib            # once
 make qemu_virt_rv64_defconfig     # or qemu_virt_rv32_defconfig, qemu_virt_rv64_2stage_defconfig,
-                                  # generic_rv64_defconfig, generic_rv32_defconfig
+                                  # generic_rv64_defconfig, generic_rv32_defconfig,
+                                  # cv64a6_genesys2_defconfig, cv32a6_genesys2_defconfig
 make -j
 make run                          # QEMU; Ctrl-A X to quit
 ```
@@ -50,8 +52,8 @@ add a platform, driver, service or image.
 ```
 core/         entry, trap entry, -march derivation;
               runtime/: per-hart state, trap policy, PMP, HSM, remote fences
-platform/     one directory per board (QEMU virt today); the devices come
-              from the device tree
+platform/     one directory per board (QEMU virt, the CVA6 APU, and a
+              generic one); the devices come from the device tree
 images/       separately linked binaries: firmware (tf-rv.bin), loader
               (tf-rv-loader.bin), sbitest (tf-rv-test.bin, S-mode)
 services/     ecall dispatcher and services (SBI extensions, MPXY channels)

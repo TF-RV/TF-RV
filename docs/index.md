@@ -39,6 +39,8 @@ prints its report and powers off.
   next stage is.
 * [Build system](build-system.md): the tree, the configuration flow, and
   how to add a platform, a driver, a service or an image.
+* [OpenHW Group CVA6 APU](cva6-apu.md): the firmware on the CVA6 FPGA
+  SoC, on the Digilent Genesys 2.
 * [SBI implementation](sbi.md): what is implemented, how the services,
   the runtime and the drivers fit together, how it is tested, and what is
   still missing.

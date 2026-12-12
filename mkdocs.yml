@@ -49,6 +49,8 @@ nav:
   - Using it:
       - Booting the firmware: boot.md
       - Build system: build-system.md
+  - Platforms:
+      - OpenHW Group CVA6 APU: cva6-apu.md
   - What it does:
       - SBI implementation: sbi.md
       - Domains: domains.md

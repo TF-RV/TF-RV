@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, The RISC-V Trusted Firmware contributors
+
+config PLAT_OPENHWGROUP_CVA6_APU
+	bool "OpenHW Group CVA6 APU v5.3.0 (FPGA SoC around the CVA6 core)"
+	select RISCV_ISA_M
+	select RISCV_ISA_A
+	select SERIAL_UART8250
+	select TIMER_ACLINT_MTIMER
+	select IPI_ACLINT_MSWI
+	select IRQCHIP_PLIC
+	# The test payload runs on QEMU virt (plat.mk) and powers it off.
+	select RESET_SIFIVE_TEST if IMAGE_SBITEST
