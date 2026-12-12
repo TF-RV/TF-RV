@@ -72,6 +72,46 @@ static void pmpaddr_write(unsigned int idx, unsigned long val)
 	}
 }
 
+static unsigned long pmpaddr_read(unsigned int idx)
+{
+	switch (idx) {
+	case 0:
+		return csr_read(CSR_PMPADDR0);
+	case 1:
+		return csr_read(CSR_PMPADDR0 + 1);
+	case 2:
+		return csr_read(CSR_PMPADDR0 + 2);
+	case 3:
+		return csr_read(CSR_PMPADDR0 + 3);
+	case 4:
+		return csr_read(CSR_PMPADDR0 + 4);
+	case 5:
+		return csr_read(CSR_PMPADDR0 + 5);
+	case 6:
+		return csr_read(CSR_PMPADDR0 + 6);
+	case 7:
+		return csr_read(CSR_PMPADDR0 + 7);
+	case 8:
+		return csr_read(CSR_PMPADDR0 + 8);
+	case 9:
+		return csr_read(CSR_PMPADDR0 + 9);
+	case 10:
+		return csr_read(CSR_PMPADDR0 + 10);
+	case 11:
+		return csr_read(CSR_PMPADDR0 + 11);
+	case 12:
+		return csr_read(CSR_PMPADDR0 + 12);
+	case 13:
+		return csr_read(CSR_PMPADDR0 + 13);
+	case 14:
+		return csr_read(CSR_PMPADDR0 + 14);
+	case 15:
+		return csr_read(CSR_PMPADDR0 + 15);
+	default:
+		return 0;
+	}
+}
+
 static void pmpcfg_update(unsigned int idx, unsigned int cfg)
 {
 	unsigned int shift = 8 * (idx % PMP_CFG_PER_REG);
@@ -115,6 +155,16 @@ void pmp_entry_set(unsigned int idx, unsigned long pmpaddr, unsigned int cfg)
 	pmpcfg_update(idx, 0);
 	pmpaddr_write(idx, pmpaddr);
 	pmpcfg_update(idx, cfg);
+}
+
+unsigned long pmp_entry_probe(unsigned int idx)
+{
+	unsigned long old = pmpaddr_read(idx), ones = 0;
+
+	pmpaddr_write(idx, ~UL(0));
+	ones = pmpaddr_read(idx);
+	pmpaddr_write(idx, old);
+	return ones;
 }
 
 /*

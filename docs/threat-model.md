@@ -58,7 +58,9 @@ several harts at once.
   rule that is rewritten with the running domain: shared only with a
   domain whose regions give it the device.
 * A hart without PMP is refused (`CONFIG_INSECURE_NO_PMP` to bring up a
-  core). The PMP granularity is probed, and range tops are rounded up to it.
+  core). The PMP granularity is probed, and range tops are rounded up to it;
+  so is the number of entries, and the boot stops when the firmware's
+  regions or a domain's need more than the hart has.
 * The trap entry takes its stack and its hart pointer from `mscratch` and
   the hart structure, never from a register S-mode controls; `gp` is
   reloaded. `mscratch` is zero while M-mode runs, which is how a trap from

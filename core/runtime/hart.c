@@ -23,6 +23,7 @@
 #include <domain.h>
 #include <heap.h>
 #include <io.h>
+#include <limits.h>
 #include <ipi.h>
 #include <log.h>
 #include <memregion.h>
@@ -38,6 +39,8 @@
  */
 static struct hart *harts;
 static bool features[HART_FEAT_COUNT];
+/* PMP entries the boot hart has, CONFIG_RISCV_PMP_COUNT at most. */
+static unsigned int nr_pmp_entries;
 
 /*
  * The address map as far as protection goes (<memregion.h>). The firmware's
@@ -235,16 +238,23 @@ void hart_detect_features(void)
 	features[HART_FEAT_TIME_CSR] = csr_probe(CSR_TIME, &val);
 	features[HART_FEAT_MENVCFG] = csr_probe(CSR_MENVCFG, &val);
 
-	/* pmpaddr is WARL: an unimplemented entry reads back as zero. */
-	if (CONFIG_RISCV_PMP_COUNT >= 2 && csr_probe(CSR_PMPADDR0, &val)) {
-		csr_write(CSR_PMPADDR0, ~UL(0));
-		features[HART_FEAT_PMP] = csr_read(CSR_PMPADDR0) != 0;
+	/*
+	 * pmpaddr is WARL: an unimplemented entry reads back as zero, where
+	 * its register is there at all. A hart has its lowest-numbered
+	 * entries, and how many is its own affair: the count ends at the
+	 * first one that holds nothing.
+	 */
+	while (nr_pmp_entries != CONFIG_RISCV_PMP_COUNT &&
+	       may_trap(val = pmp_entry_probe(nr_pmp_entries)) && val) {
 		/*
 		 * The bits that do not stick are below the grain PMP works at.
 		 */
-		pmp_grain_set(csr_read(CSR_PMPADDR0));
-		csr_write(CSR_PMPADDR0, val);
+		if (!nr_pmp_entries)
+			pmp_grain_set(val);
+		nr_pmp_entries++;
 	}
+	/* One entry for the firmware and one for S-mode, at the very least. */
+	features[HART_FEAT_PMP] = nr_pmp_entries >= 2;
 
 #ifdef CONFIG_RISCV_EXT_SSTC
 	/* stimecmp exists when Sstc does; menvcfg.STCE then sticks. */
@@ -564,9 +574,9 @@ void pmp_hart_init(void)
 		if (r->kind == MEMREGION_SHARED_RW &&
 		    !hart_has(HART_FEAT_SMEPMP))
 			continue;
-		if (at + 3 > CONFIG_RISCV_PMP_COUNT)
-			panic("out of PMP entries at region %lx+%lx\n", r->base,
-			      r->size);
+		if (at + 3 > nr_pmp_entries)
+			panic("out of PMP entries (%u) at region %lx+%lx\n",
+			      nr_pmp_entries, r->base, r->size);
 		if (r->kind != MEMREGION_SHARED_RW)
 			pmp_range_set(at, r->base, r->size,
 				      region_cfg(r->kind));
@@ -603,12 +613,19 @@ static void shared_regions_set(void)
 	}
 }
 
+unsigned int pmp_entries(void)
+{
+	return nr_pmp_entries;
+}
+
 unsigned int pmp_domain_entries(void)
 {
 	unsigned int used = pmp_firmware_entries();
 
-	return used < CONFIG_RISCV_PMP_COUNT ? CONFIG_RISCV_PMP_COUNT - used :
-					       0;
+	/* Nothing is programmed (INSECURE_NO_PMP), so nothing runs out. */
+	if (!hart_has(HART_FEAT_PMP))
+		return UINT_MAX;
+	return used < nr_pmp_entries ? nr_pmp_entries - used : 0;
 }
 
 void pmp_domain_set(void)
@@ -636,7 +653,7 @@ void pmp_domain_set(void)
 				   (su & 4 ? PMP_X : 0);
 
 		/* domains_start() has checked that every domain fits. */
-		if (at == CONFIG_RISCV_PMP_COUNT)
+		if (at == nr_pmp_entries)
 			break;
 		/*
 		 * W without R is reserved, or another thing altogether (MML).
@@ -653,7 +670,7 @@ void pmp_domain_set(void)
 	pmp_all_set(at++, PMP_R | PMP_W | PMP_X);
 #endif
 	/* What a domain with more regions left behind. */
-	while (at < CONFIG_RISCV_PMP_COUNT)
+	while (at < nr_pmp_entries)
 		pmp_entry_set(at++, 0, 0);
 	__asm__ __volatile__("sfence.vma" ::: "memory");
 }

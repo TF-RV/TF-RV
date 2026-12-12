@@ -14,6 +14,7 @@
 #include <core/hart.h>
 #include <core/hsm.h>
 #include <core/isa.h>
+#include <core/pmp.h>
 #include <core/pmu.h>
 #include <boot.h>
 #include <domain.h>
@@ -183,6 +184,9 @@ void image_main(unsigned long hartid, unsigned long fdt,
 	wait_for_secondaries();
 
 	print_features();
+	if (hart_has(HART_FEAT_PMP))
+		pr_info("pmp: %u entries, %lu-byte grain\n", pmp_entries(),
+			pmp_grain());
 	if (isa_string())
 		pr_info("isa: %s\n", isa_string());
 	pr_info("timer: %s, ipi: %s, reset: %s, harts: %u\n", timer_name(),
