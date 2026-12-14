@@ -37,11 +37,25 @@ static vaddr_t mtimecmp(void)
 	return idx < 0 ? 0 : mtimecmp_base + 8 * (vaddr_t)idx;
 }
 
-/* 32-bit accesses on every XLEN: not all implementations take 64-bit ones. */
+/*
+ * A 64-bit hart takes the registers whole, the way they are defined. That
+ * is not only shorter: there are devices that write all of a register
+ * whatever part of it the access names (the CLINT of the CVA6 APU on a
+ * 64-bit core), where a compare value written in halves ends up as its
+ * last half and whatever the bus carried next to it. The T-Head C900
+ * timers are the other way round and only take 32-bit accesses, which is
+ * all a 32-bit hart has anyway.
+ */
+static bool halves = __RISCV_XLEN__ == 32;
+
 static uint64_t aclint_mtimer_now(void)
 {
 	uint32_t hi = 0, lo = 0;
 
+#if __RISCV_XLEN__ == 64
+	if (!halves)
+		return io_read64(mtime);
+#endif
 	do {
 		hi = io_read32(mtime + 4);
 		lo = io_read32(mtime);
@@ -55,6 +69,12 @@ static void aclint_mtimer_set_event(uint64_t when)
 
 	if (!cmp)
 		return;
+#if __RISCV_XLEN__ == 64
+	if (!halves) {
+		io_write64(cmp, when);
+		return;
+	}
+#endif
 	/* Keep the compare value in the future while it is half-written. */
 	io_write32(cmp, ~U(0));
 	io_write32(cmp + 4, high32_from_64(when));
@@ -124,6 +144,9 @@ static int aclint_mtimer_probe(const void *fdt, int node)
 			mtime_addr = cmp_addr + CLINT_MTIME_OFFSET;
 			cmp_addr += CLINT_MTIMECMP_OFFSET;
 		}
+		if (!fdt_node_check_compatible(fdt, node,
+					       "thead,c900-aclint-mtimer"))
+			halves = true;
 		harts = fdt_hart_positions(fdt, node, IRQ_M_TIMER, hart_index,
 					   mtimecmp_of,
 					   CONFIG_PLATFORM_HART_COUNT);
