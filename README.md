@@ -1,5 +1,10 @@
 # RISC-V Trusted Firmware
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/logo/tf-rv-logo-on-dark.svg">
+  <img alt="TF-RV" src="docs/logo/tf-rv-logo.svg">
+</picture>
+
 Machine-mode firmware for RISC-V that hosts services: the SBI, and next to
 it the security services a platform needs (trusted execution, confidential
 computing, attestation) - the role Arm Trusted Firmware plays on Arm, on

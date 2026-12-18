@@ -17,6 +17,8 @@ strict: true
 
 theme:
   name: material
+  logo: logo/tf-rv-icon-on-dark.svg
+  favicon: logo/tf-rv-icon.svg
   features:
     - navigation.sections
     - navigation.footer
