@@ -1,0 +1,65 @@
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, The RISC-V Trusted Firmware contributors
+
+name: Bug report
+description: Something the firmware does wrong.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        A suspected vulnerability is not reported here: the
+        [security policy](https://github.com/TF-RV/TF-RV/security/policy)
+        says how.
+  - type: input
+    id: commit
+    attributes:
+      label: Commit
+      description: >-
+        What `git describe --always --dirty` says in the tree the firmware
+        was built from.
+    validations:
+      required: true
+  - type: textarea
+    id: configuration
+    attributes:
+      label: Configuration
+      description: The defconfig, and every option changed from it.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: machine
+    attributes:
+      label: Machine
+      description: >-
+        The QEMU version and command line, or the board, its SoC and the
+        core's configuration.
+    validations:
+      required: true
+  - type: input
+    id: toolchain
+    attributes:
+      label: Toolchain
+      description: GCC, or clang and ld.lld, and the version.
+  - type: textarea
+    id: next-stage
+    attributes:
+      label: Next stage
+      description: >-
+        What the firmware starts (U-Boot, Linux, the test payload, a TEE),
+        its version, and its device tree if it is not the machine's.
+  - type: textarea
+    id: observed
+    attributes:
+      label: What happened
+      description: What was done, what was expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Console log
+      description: >-
+        The console output, from the firmware's first line to the failure.
+      render: text

@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, The RISC-V Trusted Firmware contributors
+
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/TF-RV/TF-RV/security/policy
+    about: Reported in private, as the security policy says, never in an issue.
+  - name: Documentation
+    url: https://riscv-trusted-firmware.readthedocs.io/
+    about: How to build, boot and use the firmware.

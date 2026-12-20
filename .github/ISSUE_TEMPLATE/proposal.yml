@@ -1,0 +1,45 @@
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, The RISC-V Trusted Firmware contributors
+
+name: Proposal
+description: A feature that is missing, or a change you intend to make.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        For a change of any size, the design is discussed here before the
+        code is written, as
+        [docs/CONTRIBUTING.md](https://github.com/TF-RV/TF-RV/blob/main/docs/CONTRIBUTING.md)
+        says.
+  - type: textarea
+    id: missing
+    attributes:
+      label: What is missing
+      description: >-
+        What the firmware does not do, or does not do well enough, and who
+        needs it.
+    validations:
+      required: true
+  - type: input
+    id: specification
+    attributes:
+      label: Specification
+      description: >-
+        The ratified specification it comes from, its version and section.
+        A draft is not implemented until it is ratified.
+  - type: textarea
+    id: design
+    attributes:
+      label: Design
+      description: >-
+        What the firmware would do and where in the tree; for a new path
+        that takes something from S-mode, what it trusts and what it checks.
+    validations:
+      required: true
+  - type: textarea
+    id: testing
+    attributes:
+      label: Testing
+      description: >-
+        How it would be tested, in the CI on QEMU or on which hardware.
