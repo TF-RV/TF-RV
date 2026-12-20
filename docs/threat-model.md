@@ -216,4 +216,5 @@ found.
 ## Reporting
 
 A suspected vulnerability is reported to the maintainer in private, not in
-a public issue, with what is needed to reproduce it.
+a public issue, with what is needed to reproduce it, as
+[SECURITY.md](SECURITY.md) says.

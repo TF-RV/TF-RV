@@ -12,7 +12,7 @@ kernel's wherever the kernel has one.
   configuration, the commit and what was observed. A suspected
   vulnerability is not: report it in private through GitHub's security
   advisory of the repository, or to a maintainer listed in
-  [MAINTAINERS](https://github.com/riscv-trusted-firmware/riscv-trusted-firmware/blob/main/MAINTAINERS), as [threat-model.md](threat-model.md)
+  [MAINTAINERS](https://github.com/riscv-trusted-firmware/riscv-trusted-firmware/blob/main/MAINTAINERS), as [SECURITY.md](SECURITY.md)
   says.
 
 ## Commits
