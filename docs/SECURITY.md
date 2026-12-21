@@ -50,7 +50,8 @@ but the reporter and those the maintainers need for the fix.
 
 ## Supported versions
 
-There are no releases yet: fixes go to `main`.
+Only the latest release is supported. A fix goes to `main` and into the
+next release; earlier releases are not updated.
 
 [report]: https://github.com/TF-RV/TF-RV/security/advisories/new
 [maintainers]: https://github.com/TF-RV/TF-RV/blob/main/MAINTAINERS
