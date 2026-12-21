@@ -1,5 +1,8 @@
 # RISC-V Trusted Firmware
 
+[![build](https://github.com/TF-RV/TF-RV/actions/workflows/build.yml/badge.svg?branch=main&event=push)](https://github.com/TF-RV/TF-RV/actions/workflows/build.yml)
+[![release](https://img.shields.io/github/v/release/TF-RV/TF-RV)](https://github.com/TF-RV/TF-RV/releases)
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/logo/tf-rv-logo-on-dark.svg">
   <img alt="TF-RV" src="docs/logo/tf-rv-logo.svg">
